@@ -1,0 +1,6 @@
+{
+  "name": "Richup.io — Online Multiplayer Board Game",
+  "description": "Free online property trading board game inspired by Richup.io with classic world cities, auctions, trading, houses & hotels, and smart AI opponents.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

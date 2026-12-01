@@ -1,0 +1,756 @@
+import type {
+  BoardConfig,
+  BoardMapId,
+  CardOutcome,
+  GameRules,
+  PropertyGroup,
+  TileDefinition,
+  WheelOutcome,
+} from './types.ts';
+
+export const PLAYER_COLORS = [
+  '#9CD326', // Lime Green
+  '#38BDF8', // Sky Blue
+  '#FB7185', // Coral Rose
+  '#FB923C', // Amber Orange
+  '#A78BFA', // Lavender Violet
+  '#FACC15', // Sun Yellow
+  '#2DD4BF', // Mint Teal
+  '#F472B6', // Flamingo Pink
+];
+
+export const BOT_ROSTER = [
+  { name: 'Hollow Company', color: '#38BDF8' },
+  { name: 'Boxed Place', color: '#FB7185' },
+  { name: 'Cute Judge', color: '#FB923C' },
+  { name: 'Velvet Baron', color: '#A78BFA' },
+  { name: 'Golden Fox', color: '#FACC15' },
+  { name: 'Neon Mint', color: '#2DD4BF' },
+  { name: 'Pixel Mogul', color: '#F472B6' },
+];
+
+export const DEFAULT_RULES: GameRules = {
+  maxPlayers: 4,
+  privateRoom: false,
+  allowBots: true,
+  boardMap: 'Classic',
+  doubleRentOnFullSet: true,
+  vacationCash: false,
+  allowAuction: true,
+  dontCollectRentInPrison: false,
+  allowMortgage: true,
+  evenBuild: true,
+  startingCash: 1500,
+  randomizePlayerOrder: true,
+};
+
+export const GROUP_COLORS: Record<string, string> = {
+  brown: '#8B5A2B',
+  lightblue: '#38BDF8',
+  pink: '#EC4899',
+  orange: '#F97316',
+  red: '#EF4444',
+  yellow: '#EAB308',
+  green: '#22C55E',
+  darkblue: '#3B82F6',
+  teal: '#14B8A6',
+  purple: '#8B5CF6',
+  gold: '#F59E0B',
+  crimson: '#E11D48',
+  indigo: '#6366F1',
+  airport: '#94A3B8',
+  utility: '#FACC15',
+  wonder_eg: '#EAB308',
+  wonder_it: '#EF4444',
+  wonder_in: '#EC4899',
+  wonder_jo: '#F97316',
+  wonder_pe: '#22C55E',
+  wonder_mx: '#14B8A6',
+  wonder_br: '#38BDF8',
+  wonder_cn: '#8B5CF6',
+};
+
+export const GROUP_LABELS: Record<string, string> = {
+  brown: 'Brazil',
+  lightblue: 'Israel',
+  pink: 'Italy',
+  orange: 'Germany',
+  red: 'China',
+  yellow: 'France',
+  green: 'United Kingdom',
+  darkblue: 'United States',
+  teal: 'Pacific',
+  purple: 'Alpine',
+  gold: 'Emirates',
+  crimson: 'Frontier',
+  indigo: 'Metropolis',
+  airport: 'Airports',
+  utility: 'Utilities',
+};
+
+/* ============================================================================
+ * 1. CLASSIC (40 tiles, 11x11)
+ * ========================================================================== */
+const CLASSIC_TILES: TileDefinition[] = [
+  { id: 0, name: 'START', type: 'start' },
+  {
+    id: 1,
+    name: 'Salvador',
+    type: 'property',
+    group: 'brown',
+    groupLabel: 'Brazil',
+    country: 'BR',
+    price: 60,
+    houseCost: 50,
+    rents: [2, 10, 30, 90, 160, 250],
+  },
+  { id: 2, name: 'Treasure', type: 'treasure' },
+  {
+    id: 3,
+    name: 'Rio',
+    type: 'property',
+    group: 'brown',
+    groupLabel: 'Brazil',
+    country: 'BR',
+    price: 60,
+    houseCost: 50,
+    rents: [4, 20, 60, 180, 320, 450],
+  },
+  { id: 4, name: 'Income Tax', type: 'tax', taxLabel: '10%', taxRate: 0.1 },
+  { id: 5, name: 'TLV Airport', type: 'airport', group: 'airport', price: 200 },
+  {
+    id: 6,
+    name: 'Tel Aviv',
+    type: 'property',
+    group: 'lightblue',
+    groupLabel: 'Israel',
+    country: 'IL',
+    price: 100,
+    houseCost: 50,
+    rents: [6, 30, 90, 270, 400, 550],
+  },
+  { id: 7, name: 'Surprise', type: 'surprise' },
+  {
+    id: 8,
+    name: 'Haifa',
+    type: 'property',
+    group: 'lightblue',
+    groupLabel: 'Israel',
+    country: 'IL',
+    price: 100,
+    houseCost: 50,
+    rents: [6, 30, 90, 270, 400, 550],
+  },
+  {
+    id: 9,
+    name: 'Jerusalem',
+    type: 'property',
+    group: 'lightblue',
+    groupLabel: 'Israel',
+    country: 'IL',
+    price: 120,
+    houseCost: 50,
+    rents: [8, 40, 100, 300, 450, 600],
+  },
+  { id: 10, name: 'In Prison', type: 'prison' },
+  {
+    id: 11,
+    name: 'Venice',
+    type: 'property',
+    group: 'pink',
+    groupLabel: 'Italy',
+    country: 'IT',
+    price: 140,
+    houseCost: 100,
+    rents: [10, 50, 150, 450, 625, 750],
+  },
+  { id: 12, name: 'Electric Company', type: 'utility', group: 'utility', price: 150 },
+  {
+    id: 13,
+    name: 'Milan',
+    type: 'property',
+    group: 'pink',
+    groupLabel: 'Italy',
+    country: 'IT',
+    price: 140,
+    houseCost: 100,
+    rents: [10, 50, 150, 450, 625, 750],
+  },
+  {
+    id: 14,
+    name: 'Rome',
+    type: 'property',
+    group: 'pink',
+    groupLabel: 'Italy',
+    country: 'IT',
+    price: 160,
+    houseCost: 100,
+    rents: [12, 60, 180, 500, 700, 900],
+  },
+  { id: 15, name: 'MUC Airport', type: 'airport', group: 'airport', price: 200 },
+  {
+    id: 16,
+    name: 'Frankfurt',
+    type: 'property',
+    group: 'orange',
+    groupLabel: 'Germany',
+    country: 'DE',
+    price: 180,
+    houseCost: 100,
+    rents: [14, 70, 200, 550, 750, 950],
+  },
+  { id: 17, name: 'Treasure', type: 'treasure' },
+  {
+    id: 18,
+    name: 'Munich',
+    type: 'property',
+    group: 'orange',
+    groupLabel: 'Germany',
+    country: 'DE',
+    price: 180,
+    houseCost: 100,
+    rents: [14, 70, 200, 550, 750, 950],
+  },
+  {
+    id: 19,
+    name: 'Berlin',
+    type: 'property',
+    group: 'orange',
+    groupLabel: 'Germany',
+    country: 'DE',
+    price: 200,
+    houseCost: 100,
+    rents: [16, 80, 220, 600, 800, 1000],
+  },
+  { id: 20, name: 'Vacation', type: 'vacation' },
+  {
+    id: 21,
+    name: 'Shenzhen',
+    type: 'property',
+    group: 'red',
+    groupLabel: 'China',
+    country: 'CN',
+    price: 220,
+    houseCost: 150,
+    rents: [18, 90, 250, 700, 875, 1050],
+  },
+  { id: 22, name: 'Surprise', type: 'surprise' },
+  {
+    id: 23,
+    name: 'Beijing',
+    type: 'property',
+    group: 'red',
+    groupLabel: 'China',
+    country: 'CN',
+    price: 220,
+    houseCost: 150,
+    rents: [18, 90, 250, 700, 875, 1050],
+  },
+  {
+    id: 24,
+    name: 'Shanghai',
+    type: 'property',
+    group: 'red',
+    groupLabel: 'China',
+    country: 'CN',
+    price: 240,
+    houseCost: 150,
+    rents: [20, 100, 300, 750, 925, 1100],
+  },
+  { id: 25, name: 'CDG Airport', type: 'airport', group: 'airport', price: 200 },
+  {
+    id: 26,
+    name: 'Lyon',
+    type: 'property',
+    group: 'yellow',
+    groupLabel: 'France',
+    country: 'FR',
+    price: 260,
+    houseCost: 150,
+    rents: [22, 110, 330, 800, 975, 1150],
+  },
+  {
+    id: 27,
+    name: 'Toulouse',
+    type: 'property',
+    group: 'yellow',
+    groupLabel: 'France',
+    country: 'FR',
+    price: 260,
+    houseCost: 150,
+    rents: [22, 110, 330, 800, 975, 1150],
+  },
+  { id: 28, name: 'Water Company', type: 'utility', group: 'utility', price: 150 },
+  {
+    id: 29,
+    name: 'Paris',
+    type: 'property',
+    group: 'yellow',
+    groupLabel: 'France',
+    country: 'FR',
+    price: 280,
+    houseCost: 150,
+    rents: [24, 120, 360, 850, 1025, 1200],
+  },
+  { id: 30, name: 'Go to prison', type: 'go_to_prison' },
+  {
+    id: 31,
+    name: 'Liverpool',
+    type: 'property',
+    group: 'green',
+    groupLabel: 'United Kingdom',
+    country: 'GB',
+    price: 300,
+    houseCost: 200,
+    rents: [26, 130, 390, 900, 1100, 1275],
+  },
+  {
+    id: 32,
+    name: 'Manchester',
+    type: 'property',
+    group: 'green',
+    groupLabel: 'United Kingdom',
+    country: 'GB',
+    price: 300,
+    houseCost: 200,
+    rents: [26, 130, 390, 900, 1100, 1275],
+  },
+  { id: 33, name: 'Treasure', type: 'treasure' },
+  {
+    id: 34,
+    name: 'London',
+    type: 'property',
+    group: 'green',
+    groupLabel: 'United Kingdom',
+    country: 'GB',
+    price: 320,
+    houseCost: 200,
+    rents: [28, 150, 450, 1000, 1200, 1400],
+  },
+  { id: 35, name: 'JFK Airport', type: 'airport', group: 'airport', price: 200 },
+  { id: 36, name: 'Surprise', type: 'surprise' },
+  {
+    id: 37,
+    name: 'San Francisco',
+    type: 'property',
+    group: 'darkblue',
+    groupLabel: 'United States',
+    country: 'US',
+    price: 350,
+    houseCost: 200,
+    rents: [35, 175, 500, 1100, 1300, 1500],
+  },
+  { id: 38, name: 'Luxury Tax', type: 'tax', taxLabel: '$75', taxFlat: 75 },
+  {
+    id: 39,
+    name: 'New York',
+    type: 'property',
+    group: 'darkblue',
+    groupLabel: 'United States',
+    country: 'US',
+    price: 400,
+    houseCost: 200,
+    rents: [50, 200, 600, 1400, 1700, 2000],
+  },
+];
+
+/* ============================================================================
+ * 2. MR. WORLDWIDE (48 tiles, 13x13 expanded global board)
+ * ========================================================================== */
+const MR_WORLDWIDE_TILES: TileDefinition[] = [
+  { id: 0, name: 'START', type: 'start' },
+  { id: 1, name: 'Cancun', type: 'property', group: 'brown', groupLabel: 'Mexico', country: 'MX', price: 70, houseCost: 50, rents: [4, 16, 48, 130, 220, 320] },
+  { id: 2, name: 'Treasure', type: 'treasure' },
+  { id: 3, name: 'Mexico City', type: 'property', group: 'brown', groupLabel: 'Mexico', country: 'MX', price: 80, houseCost: 50, rents: [6, 24, 70, 190, 340, 480] },
+  { id: 4, name: 'Customs Tax', type: 'tax', taxLabel: '10%', taxRate: 0.1 },
+  { id: 5, name: 'MAD Airport', type: 'airport', group: 'airport', price: 200 },
+  { id: 6, name: 'Seville', type: 'property', group: 'lightblue', groupLabel: 'Spain', country: 'ES', price: 110, houseCost: 50, rents: [8, 34, 95, 280, 420, 560] },
+  { id: 7, name: 'Barcelona', type: 'property', group: 'lightblue', groupLabel: 'Spain', country: 'ES', price: 120, houseCost: 50, rents: [8, 40, 105, 300, 450, 600] },
+  { id: 8, name: 'Surprise', type: 'surprise' },
+  { id: 9, name: 'Madrid', type: 'property', group: 'lightblue', groupLabel: 'Spain', country: 'ES', price: 130, houseCost: 50, rents: [10, 45, 120, 330, 480, 650] },
+  { id: 10, name: 'Busan', type: 'property', group: 'teal', groupLabel: 'South Korea', country: 'KR', price: 140, houseCost: 100, rents: [10, 50, 150, 420, 600, 740] },
+  { id: 11, name: 'Seoul', type: 'property', group: 'teal', groupLabel: 'South Korea', country: 'KR', price: 150, houseCost: 100, rents: [12, 60, 170, 460, 640, 800] },
+  { id: 12, name: 'In Prison', type: 'prison' },
+
+  { id: 13, name: 'Osaka', type: 'property', group: 'pink', groupLabel: 'Japan', country: 'JP', price: 160, houseCost: 100, rents: [12, 60, 180, 500, 700, 880] },
+  { id: 14, name: 'Electric Company', type: 'utility', group: 'utility', price: 160 },
+  { id: 15, name: 'Kyoto', type: 'property', group: 'pink', groupLabel: 'Japan', country: 'JP', price: 170, houseCost: 100, rents: [14, 70, 200, 520, 730, 920] },
+  { id: 16, name: 'Tokyo', type: 'property', group: 'pink', groupLabel: 'Japan', country: 'JP', price: 180, houseCost: 100, rents: [14, 75, 210, 550, 760, 960] },
+  { id: 17, name: 'NRT Airport', type: 'airport', group: 'airport', price: 200 },
+  { id: 18, name: 'Perth', type: 'property', group: 'orange', groupLabel: 'Australia', country: 'AU', price: 190, houseCost: 100, rents: [16, 80, 220, 580, 790, 990] },
+  { id: 19, name: 'Treasure', type: 'treasure' },
+  { id: 20, name: 'Melbourne', type: 'property', group: 'orange', groupLabel: 'Australia', country: 'AU', price: 200, houseCost: 100, rents: [16, 85, 240, 620, 820, 1020] },
+  { id: 21, name: 'Sydney', type: 'property', group: 'orange', groupLabel: 'Australia', country: 'AU', price: 210, houseCost: 100, rents: [18, 90, 260, 660, 860, 1060] },
+  { id: 22, name: 'Surprise', type: 'surprise' },
+  { id: 23, name: 'Montreal', type: 'property', group: 'indigo', groupLabel: 'Canada', country: 'CA', price: 220, houseCost: 150, rents: [18, 95, 270, 700, 890, 1100] },
+  { id: 24, name: 'Vacation', type: 'vacation' },
+
+  { id: 25, name: 'Vancouver', type: 'property', group: 'indigo', groupLabel: 'Canada', country: 'CA', price: 230, houseCost: 150, rents: [20, 100, 290, 730, 920, 1140] },
+  { id: 26, name: 'Toronto', type: 'property', group: 'indigo', groupLabel: 'Canada', country: 'CA', price: 240, houseCost: 150, rents: [20, 105, 310, 760, 950, 1180] },
+  { id: 27, name: 'Surprise', type: 'surprise' },
+  { id: 28, name: 'Mumbai', type: 'property', group: 'red', groupLabel: 'India', country: 'IN', price: 250, houseCost: 150, rents: [22, 110, 330, 800, 980, 1220] },
+  { id: 29, name: 'Delhi', type: 'property', group: 'red', groupLabel: 'India', country: 'IN', price: 260, houseCost: 150, rents: [22, 115, 340, 820, 1000, 1250] },
+  { id: 30, name: 'DXB Airport', type: 'airport', group: 'airport', price: 200 },
+  { id: 31, name: 'Bengaluru', type: 'property', group: 'red', groupLabel: 'India', country: 'IN', price: 270, houseCost: 150, rents: [24, 120, 360, 850, 1030, 1280] },
+  { id: 32, name: 'Water Company', type: 'utility', group: 'utility', price: 160 },
+  { id: 33, name: 'Geneva', type: 'property', group: 'yellow', groupLabel: 'Switzerland', country: 'CH', price: 280, houseCost: 150, rents: [24, 125, 380, 880, 1060, 1320] },
+  { id: 34, name: 'Zurich', type: 'property', group: 'yellow', groupLabel: 'Switzerland', country: 'CH', price: 300, houseCost: 150, rents: [26, 135, 400, 920, 1120, 1380] },
+  { id: 35, name: 'Treasure', type: 'treasure' },
+  { id: 36, name: 'Go to prison', type: 'go_to_prison' },
+
+  { id: 37, name: 'Rome', type: 'property', group: 'green', groupLabel: 'Italy', country: 'IT', price: 310, houseCost: 200, rents: [28, 145, 420, 960, 1160, 1420] },
+  { id: 38, name: 'Paris', type: 'property', group: 'green', groupLabel: 'France', country: 'FR', price: 320, houseCost: 200, rents: [30, 155, 450, 1000, 1220, 1480] },
+  { id: 39, name: 'London', type: 'property', group: 'green', groupLabel: 'United Kingdom', country: 'GB', price: 340, houseCost: 200, rents: [32, 165, 480, 1050, 1260, 1520] },
+  { id: 40, name: 'Surprise', type: 'surprise' },
+  { id: 41, name: 'LHR Airport', type: 'airport', group: 'airport', price: 200 },
+  { id: 42, name: 'Abu Dhabi', type: 'property', group: 'gold', groupLabel: 'UAE', country: 'AE', price: 360, houseCost: 200, rents: [36, 180, 520, 1120, 1340, 1600] },
+  { id: 43, name: 'Dubai', type: 'property', group: 'gold', groupLabel: 'UAE', country: 'AE', price: 380, houseCost: 200, rents: [40, 195, 560, 1200, 1420, 1720] },
+  { id: 44, name: 'Treasure', type: 'treasure' },
+  { id: 45, name: 'San Francisco', type: 'property', group: 'darkblue', groupLabel: 'United States', country: 'US', price: 400, houseCost: 250, rents: [44, 210, 600, 1300, 1550, 1850] },
+  { id: 46, name: 'Luxury Tax', type: 'tax', taxLabel: '$120', taxFlat: 120 },
+  { id: 47, name: 'New York', type: 'property', group: 'darkblue', groupLabel: 'United States', country: 'US', price: 450, houseCost: 250, rents: [55, 240, 700, 1500, 1850, 2250] },
+];
+
+/* ============================================================================
+ * 3. WORLD WONDERS (12 tiles, 4x4 high-stakes single-tile-set board!)
+ * ========================================================================== */
+const WORLD_WONDERS_TILES: TileDefinition[] = [
+  { id: 0, name: 'START', type: 'start' },
+  {
+    id: 1,
+    name: 'Great Pyramid',
+    type: 'property',
+    group: 'wonder_eg',
+    groupLabel: 'Egypt',
+    country: 'EG',
+    price: 600,
+    houseCost: 500,
+    rents: [120, 450, 1100, 2200, 3500, 5200],
+  },
+  {
+    id: 2,
+    name: 'Colosseum',
+    type: 'property',
+    group: 'wonder_it',
+    groupLabel: 'Italy',
+    country: 'IT',
+    price: 800,
+    houseCost: 550,
+    rents: [160, 550, 1350, 2600, 4100, 6000],
+  },
+  { id: 3, name: 'In Prison', type: 'prison' },
+  {
+    id: 4,
+    name: 'Taj Mahal',
+    type: 'property',
+    group: 'wonder_in',
+    groupLabel: 'India',
+    country: 'IN',
+    price: 1000,
+    houseCost: 650,
+    rents: [220, 700, 1650, 3200, 4900, 7200],
+  },
+  {
+    id: 5,
+    name: 'Petra',
+    type: 'property',
+    group: 'wonder_jo',
+    groupLabel: 'Jordan',
+    country: 'JO',
+    price: 1200,
+    houseCost: 700,
+    rents: [260, 820, 1900, 3700, 5600, 8200],
+  },
+  { id: 6, name: 'Vacation', type: 'vacation' },
+  {
+    id: 7,
+    name: 'Machu Picchu',
+    type: 'property',
+    group: 'wonder_pe',
+    groupLabel: 'Peru',
+    country: 'PE',
+    price: 1500,
+    houseCost: 800,
+    rents: [320, 1000, 2300, 4400, 6600, 9600],
+  },
+  {
+    id: 8,
+    name: 'Chichen Itza',
+    type: 'property',
+    group: 'wonder_mx',
+    groupLabel: 'Mexico',
+    country: 'MX',
+    price: 1800,
+    houseCost: 900,
+    rents: [380, 1150, 2700, 5200, 7600, 11000],
+  },
+  { id: 9, name: 'Go to prison', type: 'go_to_prison' },
+  {
+    id: 10,
+    name: 'Christ Redeemer',
+    type: 'property',
+    group: 'wonder_br',
+    groupLabel: 'Brazil',
+    country: 'BR',
+    price: 2100,
+    houseCost: 1000,
+    rents: [440, 1350, 3100, 5900, 8600, 12500],
+  },
+  {
+    id: 11,
+    name: 'Great Wall',
+    type: 'property',
+    group: 'wonder_cn',
+    groupLabel: 'China',
+    country: 'CN',
+    price: 2500,
+    houseCost: 1100,
+    rents: [550, 1600, 3600, 6800, 10000, 14500],
+  },
+];
+
+/* ============================================================================
+ * 4. DEATH VALLEY (32 tiles, 9x9 frontier desert board)
+ * ========================================================================== */
+const DEATH_VALLEY_TILES: TileDefinition[] = [
+  { id: 0, name: 'START', type: 'start' },
+  { id: 1, name: 'Dustbowl', type: 'property', group: 'brown', groupLabel: 'Badlands', colorHex: '#92400E', price: 80, houseCost: 60, rents: [6, 30, 85, 220, 360, 520] },
+  { id: 2, name: 'Treasure', type: 'treasure' },
+  { id: 3, name: 'Rattlesnake', type: 'property', group: 'brown', groupLabel: 'Badlands', colorHex: '#92400E', price: 90, houseCost: 60, rents: [8, 35, 95, 250, 400, 580] },
+  { id: 4, name: 'Heat Tax', type: 'tax', taxLabel: '$150', taxFlat: 150 },
+  { id: 5, name: 'Cactus Ridge', type: 'property', group: 'orange', groupLabel: 'Sands', colorHex: '#EA580C', price: 130, houseCost: 80, rents: [12, 55, 160, 420, 600, 780] },
+  { id: 6, name: 'Surprise', type: 'surprise' },
+  { id: 7, name: 'Mirage Springs', type: 'property', group: 'orange', groupLabel: 'Sands', colorHex: '#EA580C', price: 150, houseCost: 80, rents: [14, 65, 185, 480, 680, 860] },
+  { id: 8, name: 'In Prison', type: 'prison' },
+
+  { id: 9, name: 'Coyote Pass', type: 'property', group: 'pink', groupLabel: 'Canyon', colorHex: '#DB2777', price: 170, houseCost: 100, rents: [16, 75, 210, 540, 760, 960] },
+  { id: 10, name: 'Solar Array', type: 'utility', group: 'utility', price: 160 },
+  { id: 11, name: 'Scorched Mesa', type: 'property', group: 'pink', groupLabel: 'Canyon', colorHex: '#DB2777', price: 190, houseCost: 100, rents: [18, 85, 240, 590, 820, 1020] },
+  { id: 12, name: 'Canyon Depot', type: 'airport', group: 'airport', price: 220 },
+  { id: 13, name: 'Gold Rush', type: 'property', group: 'yellow', groupLabel: 'Prospector', colorHex: '#CA8A04', price: 220, houseCost: 120, rents: [20, 100, 290, 700, 920, 1140] },
+  { id: 14, name: 'Treasure', type: 'treasure' },
+  { id: 15, name: 'Ghost Town', type: 'property', group: 'yellow', groupLabel: 'Prospector', colorHex: '#CA8A04', price: 240, houseCost: 120, rents: [24, 115, 320, 760, 980, 1220] },
+  { id: 16, name: 'Vacation', type: 'vacation' },
+
+  { id: 17, name: 'Red Rock', type: 'property', group: 'red', groupLabel: 'Red Mesa', colorHex: '#DC2626', price: 260, houseCost: 150, rents: [26, 130, 360, 840, 1060, 1320] },
+  { id: 18, name: 'Surprise', type: 'surprise' },
+  { id: 19, name: 'Bone Yard', type: 'property', group: 'red', groupLabel: 'Red Mesa', colorHex: '#DC2626', price: 280, houseCost: 150, rents: [28, 140, 390, 900, 1140, 1400] },
+  { id: 20, name: 'Desert Oasis', type: 'utility', group: 'utility', price: 160 },
+  { id: 21, name: "Devil's Golf", type: 'property', group: 'teal', groupLabel: 'Salt Flats', colorHex: '#0D9488', price: 300, houseCost: 180, rents: [30, 150, 420, 960, 1200, 1480] },
+  { id: 22, name: 'Mesa Airfield', type: 'airport', group: 'airport', price: 220 },
+  { id: 23, name: 'Badwater Basin', type: 'property', group: 'teal', groupLabel: 'Salt Flats', colorHex: '#0D9488', price: 320, houseCost: 180, rents: [34, 170, 470, 1050, 1300, 1600] },
+  { id: 24, name: 'Go to prison', type: 'go_to_prison' },
+
+  { id: 25, name: 'Zabriskie', type: 'property', group: 'crimson', groupLabel: 'Peak', colorHex: '#E11D48', price: 350, houseCost: 200, rents: [38, 190, 520, 1150, 1420, 1750] },
+  { id: 26, name: 'Treasure', type: 'treasure' },
+  { id: 27, name: 'Dante View', type: 'property', group: 'crimson', groupLabel: 'Peak', colorHex: '#E11D48', price: 370, houseCost: 200, rents: [42, 210, 570, 1250, 1520, 1880] },
+  { id: 28, name: 'Bandit Toll', type: 'tax', taxLabel: '15%', taxRate: 0.15 },
+  { id: 29, name: 'Salt Creek', type: 'property', group: 'darkblue', groupLabel: 'Summit', colorHex: '#2563EB', price: 400, houseCost: 220, rents: [48, 230, 640, 1400, 1700, 2100] },
+  { id: 30, name: 'Surprise', type: 'surprise' },
+  { id: 31, name: 'Furnace Creek', type: 'property', group: 'darkblue', groupLabel: 'Summit', colorHex: '#2563EB', price: 450, houseCost: 220, rents: [55, 260, 720, 1550, 1900, 2350] },
+];
+
+/* ============================================================================
+ * 5. LUCKY WHEEL (36 tiles, 10x10 casino & prize wheel twist board!)
+ * ========================================================================== */
+const LUCKY_WHEEL_TILES: TileDefinition[] = [
+  { id: 0, name: 'START', type: 'start' },
+  { id: 1, name: 'Baden-Baden', type: 'property', group: 'brown', groupLabel: 'Resort', country: 'DE', price: 70, houseCost: 50, rents: [4, 18, 52, 140, 240, 350] },
+  { id: 2, name: 'Spin Wheel', type: 'wheel' },
+  { id: 3, name: 'Sun City', type: 'property', group: 'brown', groupLabel: 'Resort', country: 'AU', price: 80, houseCost: 50, rents: [6, 26, 74, 200, 340, 480] },
+  { id: 4, name: 'Casino Tax', type: 'tax', taxLabel: '10%', taxRate: 0.1 },
+  { id: 5, name: 'Monte Carlo', type: 'property', group: 'lightblue', groupLabel: 'Riviera', country: 'FR', price: 110, houseCost: 60, rents: [8, 36, 100, 290, 440, 600] },
+  { id: 6, name: 'Treasure', type: 'treasure' },
+  { id: 7, name: 'Nice Royale', type: 'property', group: 'lightblue', groupLabel: 'Riviera', country: 'FR', price: 120, houseCost: 60, rents: [10, 42, 115, 320, 480, 650] },
+  { id: 8, name: 'Cannes Club', type: 'property', group: 'lightblue', groupLabel: 'Riviera', country: 'FR', price: 130, houseCost: 60, rents: [12, 48, 130, 360, 520, 700] },
+  { id: 9, name: 'In Prison', type: 'prison' },
+
+  { id: 10, name: 'Atlantic City', type: 'property', group: 'pink', groupLabel: 'Boardwalk', country: 'US', price: 150, houseCost: 100, rents: [14, 60, 175, 470, 660, 840] },
+  { id: 11, name: 'Spin Wheel', type: 'wheel' },
+  { id: 12, name: 'Reno Strip', type: 'property', group: 'pink', groupLabel: 'Boardwalk', country: 'US', price: 160, houseCost: 100, rents: [16, 70, 195, 510, 720, 900] },
+  { id: 13, name: 'VIP Jetport', type: 'airport', group: 'airport', price: 200 },
+  { id: 14, name: 'Marina Bay', type: 'property', group: 'orange', groupLabel: 'Asia', country: 'CN', price: 190, houseCost: 100, rents: [18, 85, 240, 600, 820, 1020] },
+  { id: 15, name: 'Surprise', type: 'surprise' },
+  { id: 16, name: 'Macau Tower', type: 'property', group: 'orange', groupLabel: 'Asia', country: 'CN', price: 210, houseCost: 100, rents: [20, 95, 270, 680, 900, 1120] },
+  { id: 17, name: 'Cotai Strip', type: 'property', group: 'orange', groupLabel: 'Asia', country: 'CN', price: 220, houseCost: 100, rents: [22, 105, 300, 740, 960, 1200] },
+  { id: 18, name: 'Vacation', type: 'vacation' },
+
+  { id: 19, name: 'Venetian', type: 'property', group: 'red', groupLabel: 'Vegas', country: 'US', price: 240, houseCost: 150, rents: [24, 115, 330, 800, 1020, 1280] },
+  { id: 20, name: 'Spin Wheel', type: 'wheel' },
+  { id: 21, name: 'Caesars', type: 'property', group: 'red', groupLabel: 'Vegas', country: 'US', price: 260, houseCost: 150, rents: [26, 125, 360, 860, 1080, 1340] },
+  { id: 22, name: 'Bellagio', type: 'property', group: 'red', groupLabel: 'Vegas', country: 'US', price: 280, houseCost: 150, rents: [28, 135, 390, 920, 1150, 1420] },
+  { id: 23, name: 'Jackpot Power', type: 'utility', group: 'utility', price: 160 },
+  { id: 24, name: 'Mayfair Club', type: 'property', group: 'green', groupLabel: 'London', country: 'GB', price: 300, houseCost: 180, rents: [30, 150, 420, 980, 1220, 1500] },
+  { id: 25, name: 'Treasure', type: 'treasure' },
+  { id: 26, name: 'Piccadilly', type: 'property', group: 'green', groupLabel: 'London', country: 'GB', price: 320, houseCost: 180, rents: [34, 170, 470, 1060, 1320, 1620] },
+  { id: 27, name: 'Go to prison', type: 'go_to_prison' },
+
+  { id: 28, name: 'Palm Jumeirah', type: 'property', group: 'gold', groupLabel: 'Gold Coast', country: 'AE', price: 340, houseCost: 200, rents: [36, 180, 500, 1120, 1400, 1720] },
+  { id: 29, name: 'Spin Wheel', type: 'wheel' },
+  { id: 30, name: 'Burj Royale', type: 'property', group: 'gold', groupLabel: 'Gold Coast', country: 'AE', price: 360, houseCost: 200, rents: [40, 200, 560, 1220, 1520, 1860] },
+  { id: 31, name: 'Royal Heliport', type: 'airport', group: 'airport', price: 200 },
+  { id: 32, name: 'Surprise', type: 'surprise' },
+  { id: 33, name: 'Manhattan Penthouse', type: 'property', group: 'darkblue', groupLabel: 'High Roller', country: 'US', price: 400, houseCost: 220, rents: [48, 220, 620, 1360, 1680, 2050] },
+  { id: 34, name: 'High Roller Fee', type: 'tax', taxLabel: '$100', taxFlat: 100 },
+  { id: 35, name: 'Grand Palais', type: 'property', group: 'darkblue', groupLabel: 'High Roller', country: 'FR', price: 440, houseCost: 220, rents: [55, 250, 700, 1500, 1850, 2250] },
+];
+
+export const WHEEL_OUTCOMES: WheelOutcome[] = [
+  { id: 'w1', label: '+$300 Jackpot', description: 'You hit the jackpot! Collect $300.', color: '#10B981', kind: 'cash', amount: 300 },
+  { id: 'w2', label: '+$150 Bonus', description: 'Lucky spin! Collect $150 from the bank.', color: '#38BDF8', kind: 'cash', amount: 150 },
+  { id: 'w3', label: 'Free House', description: 'Upgrade one of your owned properties for free!', color: '#8B5CF6', kind: 'free_house' },
+  { id: 'w4', label: 'Steal $100', description: 'Take $100 from the richest opponent!', color: '#F59E0B', kind: 'steal', amount: 100 },
+  { id: 'w5', label: '-$120 House Edge', description: 'Pay $120 house fee to the bank.', color: '#EF4444', kind: 'tax', amount: 120 },
+  { id: 'w6', label: 'Fly to START', description: 'Advance to START and collect salary!', color: '#22C55E', kind: 'start' },
+  { id: 'w7', label: '+$75 Chips', description: 'Cashed in chips for $75.', color: '#EC4899', kind: 'cash', amount: 75 },
+  { id: 'w8', label: 'Security Check', description: 'Go directly to Prison!', color: '#F97316', kind: 'prison' },
+];
+
+export const BOARD_MAPS: Record<BoardMapId, BoardConfig> = {
+  Classic: {
+    id: 'Classic',
+    name: 'Classic',
+    subtitle: '40 spaces · World Cities',
+    description: 'The iconic Richup.io 11×11 world cities board from Salvador to New York.',
+    mechanicSummary: 'Standard color sets, 4 airports, 2 utilities, Surprise & Treasure cards.',
+    tileCount: 40,
+    sideLength: 11,
+    startSalary: 200,
+    prisonBail: 50,
+    defaultStartingCash: 1500,
+    themeAccent: '#7B6CF6',
+    boardBg: '#130f1e',
+    tiles: CLASSIC_TILES,
+  },
+  MrWorldwide: {
+    id: 'MrWorldwide',
+    name: 'Mr. Worldwide',
+    subtitle: '48 spaces · Extended Globe',
+    description: 'Expanded 13×13 world tour featuring Tokyo, Seoul, Sydney, Mumbai, Dubai, Zurich & Toronto.',
+    mechanicSummary: '48 spaces, 10 country sets, and $300 START salary for longer strategic matches.',
+    tileCount: 48,
+    sideLength: 13,
+    startSalary: 300,
+    prisonBail: 75,
+    defaultStartingCash: 2000,
+    themeAccent: '#38BDF8',
+    boardBg: '#0f1422',
+    tiles: MR_WORLDWIDE_TILES,
+  },
+  WorldWonders: {
+    id: 'WorldWonders',
+    name: 'World Wonders',
+    subtitle: '12 spaces · Fast High Stakes',
+    description: 'Ultra-compact 4×4 board of 8 legendary Wonders with 10× scaled economy.',
+    mechanicSummary: 'Every Wonder is its own 1-tile set — build houses immediately! $1,000 START & $500 bail.',
+    tileCount: 12,
+    sideLength: 4,
+    startSalary: 1000,
+    prisonBail: 500,
+    defaultStartingCash: 5000,
+    singleTileSet: true,
+    themeAccent: '#F59E0B',
+    boardBg: '#18131d',
+    tiles: WORLD_WONDERS_TILES,
+  },
+  DeathValley: {
+    id: 'DeathValley',
+    name: 'Death Valley',
+    subtitle: '32 spaces · Canyon Frontier',
+    description: 'Harsh 9×9 desert frontier with steep Heat Taxes, Bandit Tolls, and Oasis payouts.',
+    mechanicSummary: '32 tight spaces with 15% Bandit Tolls & $150 Heat Taxes feeding the Oasis Vacation pot.',
+    tileCount: 32,
+    sideLength: 9,
+    startSalary: 250,
+    prisonBail: 75,
+    defaultStartingCash: 1500,
+    themeAccent: '#F97316',
+    boardBg: '#1a1114',
+    tiles: DEATH_VALLEY_TILES,
+  },
+  LuckyWheel: {
+    id: 'LuckyWheel',
+    name: 'Lucky Wheel',
+    subtitle: '36 spaces · Prize Wheel Twist',
+    description: 'Glamorous 10×10 casino circuit featuring 4 interactive Spin Wheel spaces.',
+    mechanicSummary: 'Land on Spin Wheel to spin for jackpots, free house upgrades, rival steals, or prison!',
+    tileCount: 36,
+    sideLength: 10,
+    startSalary: 250,
+    prisonBail: 50,
+    defaultStartingCash: 1500,
+    themeAccent: '#10B981',
+    boardBg: '#10181d',
+    tiles: LUCKY_WHEEL_TILES,
+  },
+};
+
+export const BOARD_MAP_LIST: BoardConfig[] = [
+  BOARD_MAPS.Classic,
+  BOARD_MAPS.MrWorldwide,
+  BOARD_MAPS.WorldWonders,
+  BOARD_MAPS.DeathValley,
+  BOARD_MAPS.LuckyWheel,
+];
+
+// Keep backward-compatible export for Classic references
+export const BOARD_TILES = CLASSIC_TILES;
+
+export function getBoardConfig(boardMap: BoardMapId = 'Classic'): BoardConfig {
+  return BOARD_MAPS[boardMap] ?? BOARD_MAPS.Classic;
+}
+
+export function getBoardTile(boardMap: BoardMapId, tileId: number): TileDefinition | undefined {
+  return getBoardConfig(boardMap).tiles[tileId];
+}
+
+export function getTilesInGroup(group: PropertyGroup, boardMap: BoardMapId = 'Classic'): TileDefinition[] {
+  return getBoardConfig(boardMap).tiles.filter((t) => t.group === group);
+}
+
+/**
+ * Generalized clockwise CSS Grid coordinates for any square N x N perimeter board.
+ * N = sideLength (11 for Classic, 13 for MrWorldwide, 4 for WorldWonders, 9 for DeathValley, 10 for LuckyWheel)
+ */
+export function getTileGridPosition(
+  tileId: number,
+  sideLength = 11,
+): {
+  row: number;
+  col: number;
+  side: 'corner' | 'top' | 'right' | 'bottom' | 'left';
+} {
+  const S = sideLength - 1;
+  if (tileId === 0) return { row: 1, col: 1, side: 'corner' };
+  if (tileId < S) return { row: 1, col: tileId + 1, side: 'top' };
+  if (tileId === S) return { row: 1, col: sideLength, side: 'corner' };
+  if (tileId < 2 * S) return { row: tileId - S + 1, col: sideLength, side: 'right' };
+  if (tileId === 2 * S) return { row: sideLength, col: sideLength, side: 'corner' };
+  if (tileId < 3 * S) return { row: sideLength, col: sideLength - (tileId - 2 * S), side: 'bottom' };
+  if (tileId === 3 * S) return { row: sideLength, col: 1, side: 'corner' };
+  return { row: sideLength - (tileId - 3 * S), col: 1, side: 'left' };
+}
+
+export const SURPRISE_CARDS: CardOutcome[] = [
+  { id: 's1', deck: 'surprise', title: 'Advance to START', description: 'Move directly to START and collect salary.', kind: 'move_to', targetTileId: 0 },
+  { id: 's2', deck: 'surprise', title: 'Grand Tour Finale', description: 'Advance clockwise to the final luxury property on the board.', kind: 'move_to', targetTileId: -1 },
+  { id: 's5', deck: 'surprise', title: 'Tech Startup Dividend', description: 'Your investments paid off! Collect $150 from the bank.', kind: 'collect', amount: 150 },
+  { id: 's6', deck: 'surprise', title: 'Traffic Fine', description: 'Speeding ticket in downtown. Pay $50.', kind: 'pay', amount: 50 },
+  { id: 's7', deck: 'surprise', title: 'Detour', description: 'Go back 3 spaces.', kind: 'move_back', stepsBack: 3 },
+  { id: 's8', deck: 'surprise', title: 'Property Maintenance', description: 'Pay $25 for each house and $100 for each hotel you own.', kind: 'repairs', perHouse: 25, perHotel: 100 },
+  { id: 's9', deck: 'surprise', title: 'Get Out of Prison Free', description: 'Keep this card until needed or trade it.', kind: 'get_out_of_prison' },
+  { id: 's10', deck: 'surprise', title: 'Audit Alert', description: 'Go directly to Prison. Do not pass START.', kind: 'go_to_prison' },
+];
+
+export const TREASURE_CARDS: CardOutcome[] = [
+  { id: 't1', deck: 'treasure', title: 'Bank Error in Your Favor', description: 'Collect $200.', kind: 'collect', amount: 200 },
+  { id: 't2', deck: 'treasure', title: 'Stock Market Rally', description: 'Collect $100 from your portfolio.', kind: 'collect', amount: 100 },
+  { id: 't3', deck: 'treasure', title: 'Tax Refund', description: 'Collect $50 from the bank.', kind: 'collect', amount: 50 },
+  { id: 't4', deck: 'treasure', title: 'Birthday Celebration', description: 'Collect $50 from every active player.', kind: 'collect_from_each', amount: 50 },
+  { id: 't5', deck: 'treasure', title: 'Hospital Fee', description: 'Pay $100.', kind: 'pay', amount: 100 },
+  { id: 't6', deck: 'treasure', title: 'Insurance Premium', description: 'Pay $50.', kind: 'pay', amount: 50 },
+  { id: 't7', deck: 'treasure', title: 'Street Repairs', description: 'Pay $40 per house and $115 per hotel you own.', kind: 'repairs', perHouse: 40, perHotel: 115 },
+  { id: 't8', deck: 'treasure', title: 'Get Out of Prison Free', description: 'Keep this card until needed.', kind: 'get_out_of_prison' },
+  { id: 't9', deck: 'treasure', title: 'Advance to START', description: 'Move to START and collect salary.', kind: 'move_to', targetTileId: 0 },
+  { id: 't10', deck: 'treasure', title: 'Go to Prison', description: 'Go directly to Prison. Do not pass START.', kind: 'go_to_prison' },
+];
