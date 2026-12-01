@@ -22,6 +22,7 @@ import {
   getCurrentPlayer,
   getPlayerById,
   joinHumanPlayer,
+  kickPlayer,
   leaveHumanPlayer,
   mortgageProperty,
   passAuction,
@@ -53,7 +54,9 @@ interface ServerRoom {
   code: string;
   state: GameState;
   version: number;
+  creatorSessionToken?: string;
   sessions: Map<string, string>; // sessionToken -> playerId
+  kickedSessions: Set<string>;
   clients: Set<ConnectedClient>;
   botTimer: ReturnType<typeof setTimeout> | null;
   cleanupTimer: ReturnType<typeof setTimeout> | null;
@@ -126,12 +129,14 @@ export class RoomManager {
       privateRoom: Boolean(options.privateRoom),
       maxPlayers: Math.max(2, Math.min(8, Number(options.maxPlayers) || 4)),
     };
-    const state = createInitialGameState(code, options.hostName || 'Player', rulesPatch, hostId);
+    const state = createInitialGameState(code, options.hostName ?? '', rulesPatch, hostId);
     const room: ServerRoom = {
       code,
       state,
       version: 1,
+      creatorSessionToken: options.sessionToken,
       sessions: new Map(),
+      kickedSessions: new Set(),
       clients: new Set(),
       botTimer: null,
       cleanupTimer: null,
@@ -163,11 +168,29 @@ export class RoomManager {
       this.createRoom({
         roomCode: code,
         sessionToken: params.sessionToken,
-        hostName: params.playerName || 'Player',
+        hostName: params.playerName ?? '',
         boardMap: params.boardMap,
         privateRoom: params.privateRoom,
       });
       room = this.rooms.get(code)!;
+    }
+
+    if (room.kickedSessions.has(params.sessionToken)) {
+      if (ws.readyState === 1) {
+        ws.send(
+          JSON.stringify({
+            type: 'room:kicked',
+            roomCode: room.code,
+            message: 'You were removed from this room by the host.',
+          }),
+        );
+        ws.close(4003, 'Kicked by host');
+      }
+      return {
+        ws,
+        sessionToken: params.sessionToken,
+        playerId: `kicked_${Date.now()}`,
+      };
     }
 
     if (room.cleanupTimer) {
@@ -184,20 +207,25 @@ export class RoomManager {
     const existingPlayer = getPlayerById(room.state, playerId);
     if (existingPlayer) {
       room.state = setPlayerConnected(room.state, playerId, true);
-      if (params.playerName && room.state.status === 'lobby') {
+      const customName = params.playerName?.trim() ?? '';
+      if (
+        customName &&
+        customName.toLowerCase() !== 'player' &&
+        customName !== existingPlayer.name &&
+        room.state.status === 'lobby'
+      ) {
         room.state = updatePlayerAppearance(
           room.state,
           playerId,
-          params.playerName,
+          customName,
           existingPlayer.color,
         );
       }
     } else if (room.state.status === 'lobby') {
-      const beforeCount = room.state.players.filter((p) => !p.isBot).length;
       room.state = joinHumanPlayer(
         room.state,
         playerId,
-        params.playerName || `Player ${beforeCount + 1}`,
+        params.playerName ?? '',
         params.preferredColor,
       );
       if (!getPlayerById(room.state, playerId)) {
@@ -236,14 +264,12 @@ export class RoomManager {
     room.clients.delete(client);
 
     const hasOtherSocket = [...room.clients].some((c) => c.playerId === client.playerId);
-    if (!hasOtherSocket && !client.playerId.startsWith('spec_')) {
-      if (room.state.status === 'lobby') {
-        // Grace period or keep connected false briefly? Let's mark disconnected cleanly;
-        // explicit leave removes immediately, reload keeps seat for 15s unless explicit leave.
-        room.state = setPlayerConnected(room.state, client.playerId, false);
-      } else {
-        room.state = setPlayerConnected(room.state, client.playerId, false);
-      }
+    if (
+      !hasOtherSocket &&
+      !client.playerId.startsWith('spec_') &&
+      !client.playerId.startsWith('kicked_')
+    ) {
+      room.state = setPlayerConnected(room.state, client.playerId, false);
       room.version += 1;
       this.broadcastRoomState(room);
     }
@@ -299,6 +325,37 @@ export class RoomManager {
       case 'game:removeBot': {
         if (!player?.isHost || prevState.status !== 'lobby') break;
         nextState = removeBotPlayer(prevState, String(payload.botId ?? ''));
+        break;
+      }
+      case 'game:kickPlayer': {
+        if (!player?.isHost) break;
+        const targetPlayerId = String(payload.targetPlayerId ?? '');
+        if (!targetPlayerId || targetPlayerId === playerId) break;
+        nextState = kickPlayer(prevState, playerId, targetPlayerId);
+        if (nextState !== prevState) {
+          for (const [tok, pid] of [...room.sessions.entries()]) {
+            if (pid === targetPlayerId) {
+              room.sessions.delete(tok);
+              room.kickedSessions.add(tok);
+            }
+          }
+          for (const targetClient of [...room.clients]) {
+            if (targetClient.playerId === targetPlayerId) {
+              room.kickedSessions.add(targetClient.sessionToken);
+              room.clients.delete(targetClient);
+              if (targetClient.ws.readyState === 1) {
+                targetClient.ws.send(
+                  JSON.stringify({
+                    type: 'room:kicked',
+                    roomCode: room.code,
+                    message: 'You were removed from the room by the host.',
+                  }),
+                );
+                targetClient.ws.close(4003, 'Kicked by host');
+              }
+            }
+          }
+        }
         break;
       }
       case 'game:updateAppearance': {
@@ -499,11 +556,23 @@ export class RoomManager {
     const current = getCurrentPlayer(s);
     if (!current || !current.isBot || current.bankrupt) return;
 
+    const stepCount = s.lastMoveSegments.reduce(
+      (sum, seg) => sum + seg.path.length,
+      0,
+    );
+    const animBuffer =
+      stepCount > 0 ? 720 + stepCount * (stepCount > 10 ? 75 : 150) + 260 : 0;
+
     let delay = 650;
-    if (s.turnPhase === 'awaiting_buy_decision' || s.turnPhase === 'awaiting_wheel_spin') {
-      delay = 950;
-    } else if (s.turnPhase === 'turn_end_ready' && s.lastMoveSegments.length > 0) {
-      delay = 1000;
+    if (
+      s.turnPhase === 'awaiting_buy_decision' ||
+      s.turnPhase === 'awaiting_wheel_spin'
+    ) {
+      delay = Math.max(950, animBuffer);
+    } else if (s.turnPhase === 'turn_end_ready' && stepCount > 0) {
+      delay = Math.max(1050, animBuffer);
+    } else if (s.turnPhase === 'debt_resolution') {
+      delay = Math.max(900, animBuffer);
     }
 
     room.botTimer = setTimeout(() => {

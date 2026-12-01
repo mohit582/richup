@@ -63,7 +63,7 @@ function ModalBackdrop({
       }}
     >
       <div
-        className={`w-full ${maxWidth} rounded-2xl bg-[#1e192d] border border-[#352c52] shadow-[0_24px_70px_rgba(0,0,0,0.75)] overflow-hidden`}
+        className={`w-full ${maxWidth} rounded-2xl bg-[#1e192d] border border-[#352c52] shadow-[0_24px_70px_rgba(0,0,0,0.75)] overflow-hidden animate-modal-in`}
       >
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#2e2646]">
           <h2 className="text-base font-bold text-white">{title}</h2>

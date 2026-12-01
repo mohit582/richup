@@ -39,12 +39,8 @@ function getOrCreateSessionToken(): string {
 }
 
 function getInitialNickname(): string {
-  if (typeof window === 'undefined') return 'Player';
-  return (
-    window.sessionStorage.getItem('richup_nickname') ||
-    window.localStorage.getItem('richup_nickname') ||
-    ''
-  );
+  if (typeof window === 'undefined') return '';
+  return window.sessionStorage.getItem('richup_nickname') ?? '';
 }
 
 function parseRouteFromLocation(): {
@@ -95,6 +91,7 @@ export default function App() {
   const [isRolling, setIsRolling] = useState(false);
   const [isAnimating, setIsAnimating] = useState(false);
   const [movingPlayerId, setMovingPlayerId] = useState<string | null>(null);
+  const [moveStepTick, setMoveStepTick] = useState(0);
   const [visualPositions, setVisualPositions] = useState<Record<string, number>>({});
   const [cashDeltas, setCashDeltas] = useState<Record<string, number>>({});
 
@@ -109,6 +106,7 @@ export default function App() {
   const [showBankruptConfirm, setShowBankruptConfirm] = useState(false);
   const [showAuctionModal, setShowAuctionModal] = useState(false);
   const [showWheelModal, setShowWheelModal] = useState(false);
+  const [kickedNotice, setKickedNotice] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const timersRef = useRef<number[]>([]);
@@ -116,6 +114,7 @@ export default function App() {
   const prevTurnPhaseRef = useRef<string | null>(null);
   const animationTokenRef = useRef(0);
   const isRollingRef = useRef(false);
+  const isAnimatingRef = useRef(false);
   const latestServerStateRef = useRef<GameState | null>(null);
   const lastVersionRef = useRef(0);
 
@@ -123,7 +122,6 @@ export default function App() {
     setNickname(val);
     if (typeof window !== 'undefined') {
       window.sessionStorage.setItem('richup_nickname', val);
-      window.localStorage.setItem('richup_nickname', val);
     }
   };
 
@@ -186,16 +184,17 @@ export default function App() {
       }
 
       const token = ++animationTokenRef.current;
+      isAnimatingRef.current = true;
       setIsAnimating(true);
 
       let elapsed = 0;
       for (let sIdx = 0; sIdx < segments.length; sIdx++) {
         const seg = segments[sIdx];
         if (sIdx > 0) {
-          elapsed += seg.kind === 'card' ? 300 : 220;
+          elapsed += seg.kind === 'card' ? 320 : 240;
         }
         const stepMs =
-          seg.kind === 'prison' ? 220 : seg.path.length > 10 ? 50 : 125;
+          seg.kind === 'prison' ? 240 : seg.path.length > 10 ? 68 : 145;
 
         for (let i = 0; i < seg.path.length; i++) {
           const tileId = seg.path[i];
@@ -203,6 +202,7 @@ export default function App() {
           scheduleTimer(() => {
             if (animationTokenRef.current !== token) return;
             setMovingPlayerId(seg.playerId);
+            setMoveStepTick((t) => t + 1);
             setVisualPositions((prev) => ({
               ...prev,
               [seg.playerId]: tileId,
@@ -216,10 +216,11 @@ export default function App() {
 
       scheduleTimer(() => {
         if (animationTokenRef.current !== token) return;
+        isAnimatingRef.current = false;
         setMovingPlayerId(null);
         setIsAnimating(false);
         onFinished();
-      }, elapsed + 50);
+      }, elapsed + 80);
     },
     [scheduleTimer],
   );
@@ -253,7 +254,7 @@ export default function App() {
             type: 'room:join',
             roomCode,
             sessionToken,
-            playerName: nickname.trim() || 'Player',
+            playerName: nickname.trim(),
           }),
         );
       });
@@ -263,11 +264,25 @@ export default function App() {
         try {
           const msg = JSON.parse(ev.data as string) as {
             type?: string;
+            message?: string;
             state?: GameState;
             playerId?: string;
             version?: number;
             event?: { kind: string; actorId?: string };
           };
+          if (msg.type === 'room:kicked') {
+            disposed = true;
+            if (reconnectTimer) window.clearTimeout(reconnectTimer);
+            clearScheduledTimers();
+            setWsConnected(false);
+            setState(null);
+            setKickedNotice(
+              msg.message || 'You were removed from the room by the host.',
+            );
+            ws.close();
+            navigate('home');
+            return;
+          }
           if (msg.type === 'room:state' && msg.state) {
             const incoming = msg.state;
             const myId = msg.playerId ?? '';
@@ -290,16 +305,19 @@ export default function App() {
                 if (disposed) return;
                 isRollingRef.current = false;
                 setIsRolling(false);
-                const latest = latestServerStateRef.current ?? incoming;
-                setState(latest);
+                // Show settled dice immediately while holding cash/logs/outcome until token lands
+                setState((prev) => (prev ? { ...prev, dice: incoming.dice } : incoming));
 
                 playMoveSegments(incoming.lastMoveSegments, () => {
+                  if (disposed) return;
+                  const latest = latestServerStateRef.current ?? incoming;
+                  setState(latest);
                   const cur = getCurrentPlayer(latest);
                   if (cur?.inPrison) soundFX.playPrison();
                   else if (latest.turnPhase === 'debt_resolution') soundFX.playPay();
                 });
-              }, 380);
-            } else if (!isRollingRef.current) {
+              }, 680);
+            } else if (!isRollingRef.current && !isAnimatingRef.current) {
               if (msg.event?.kind === 'game:buy') soundFX.playBuy();
               else if (msg.event?.kind === 'game:acceptTrade') soundFX.playTrade();
               else if (msg.event?.kind === 'game:start') soundFX.playCash();
@@ -326,6 +344,7 @@ export default function App() {
       clearScheduledTimers();
       animationTokenRef.current += 1;
       isRollingRef.current = false;
+      isAnimatingRef.current = false;
       setIsRolling(false);
       setIsAnimating(false);
       setMovingPlayerId(null);
@@ -421,6 +440,7 @@ export default function App() {
       maxPlayers = 4,
     ) => {
       setIsCreatingRoom(true);
+      setKickedNotice(null);
       try {
         const res = await fetch('/api/rooms', {
           method: 'POST',
@@ -429,7 +449,7 @@ export default function App() {
             boardMap,
             privateRoom,
             maxPlayers,
-            hostName: nickname.trim() || 'Player',
+            hostName: nickname.trim(),
             sessionToken,
           }),
         });
@@ -547,6 +567,21 @@ export default function App() {
           onNavigate={(v) => navigate(v)}
         />
 
+        {kickedNotice && (
+          <div role="alert" className="max-w-xl mx-auto mt-4 px-4 w-full">
+            <div className="rounded-xl bg-rose-500/15 border border-rose-500/40 px-4 py-3 flex items-center justify-between gap-3 text-sm text-rose-200">
+              <span>{kickedNotice}</span>
+              <button
+                type="button"
+                onClick={() => setKickedNotice(null)}
+                className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-xs font-bold text-white cursor-pointer shrink-0"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+
         {routeView === 'home' && (
           <HomePage
             nickname={nickname}
@@ -634,6 +669,7 @@ export default function App() {
           isAnimating={isAnimating}
           visualPositions={visualPositions}
           movingPlayerId={movingPlayerId}
+          moveStepTick={moveStepTick}
           selectedTileId={selectedTileId}
           onSelectTile={(tileId) => {
             setSelectedTileId(tileId);
@@ -678,6 +714,9 @@ export default function App() {
         }
         onAddBot={() => sendAction('game:addBot')}
         onRemoveBot={(botId) => sendAction('game:removeBot', { botId })}
+        onKickPlayer={(targetPlayerId) =>
+          sendAction('game:kickPlayer', { targetPlayerId })
+        }
         onOpenAppearance={() => setShowAppearance(true)}
         onBankruptClick={() => setShowBankruptConfirm(true)}
         onCreateTradeClick={() => setShowCreateTrade(true)}

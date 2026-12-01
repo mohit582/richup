@@ -8,6 +8,7 @@ import {
   Plus,
   Sparkles,
   UserPlus,
+  UserX,
   X,
 } from 'lucide-react';
 import {
@@ -26,6 +27,7 @@ interface RightSidebarProps {
   onUpdateRules: (patch: Partial<GameRules>) => void;
   onAddBot: () => void;
   onRemoveBot: (botId: string) => void;
+  onKickPlayer: (playerId: string) => void;
   onOpenAppearance: () => void;
   onBankruptClick: () => void;
   onCreateTradeClick: () => void;
@@ -72,6 +74,7 @@ export function RightSidebar({
   onUpdateRules,
   onAddBot,
   onRemoveBot,
+  onKickPlayer,
   onOpenAppearance,
   onBankruptClick,
   onCreateTradeClick,
@@ -160,6 +163,18 @@ export function RightSidebar({
                       className="p-1 rounded text-slate-400 hover:text-rose-400 hover:bg-[#2a233d] transition-colors cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  {isHost && !player.isBot && (
+                    <button
+                      type="button"
+                      onClick={() => onKickPlayer(player.id)}
+                      aria-label={`Kick ${player.name}`}
+                      title={`Kick ${player.name} from room`}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 hover:text-white text-[11px] font-bold transition-colors cursor-pointer shrink-0"
+                    >
+                      <UserX className="w-3 h-3" />
+                      <span>Kick</span>
                     </button>
                   )}
                 </div>
@@ -450,7 +465,7 @@ export function RightSidebar({
               <div className="flex items-center gap-1.5 shrink-0">
                 {cashDeltas[player.id] !== undefined && cashDeltas[player.id] !== 0 && (
                   <span
-                    className={`text-[11px] font-extrabold tabular-nums transition-opacity ${
+                    className={`text-[11px] font-extrabold tabular-nums animate-cash-delta ${
                       cashDeltas[player.id] > 0 ? 'text-emerald-400' : 'text-rose-400'
                     }`}
                   >
@@ -462,6 +477,17 @@ export function RightSidebar({
                 <span className="text-xs sm:text-sm font-bold text-white tabular-nums">
                   {player.bankrupt ? 'Bankrupt' : `$${player.cash.toLocaleString()}`}
                 </span>
+                {isHost && !isYou && state.status === 'playing' && (
+                  <button
+                    type="button"
+                    onClick={() => onKickPlayer(player.id)}
+                    aria-label={`Kick ${player.name}`}
+                    title={`Kick ${player.name}`}
+                    className="p-1 rounded-md text-slate-400 hover:text-rose-300 hover:bg-rose-500/20 transition-colors cursor-pointer"
+                  >
+                    <UserX className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
             </div>
           );

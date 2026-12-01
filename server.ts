@@ -40,7 +40,7 @@ async function startServer() {
     const { roomCode } = roomManager.createRoom({
       boardMap,
       privateRoom: Boolean(body.privateRoom),
-      hostName: typeof body.hostName === 'string' ? body.hostName : 'Player',
+      hostName: typeof body.hostName === 'string' ? body.hostName : '',
       maxPlayers: Number(body.maxPlayers) || 4,
       sessionToken: typeof body.sessionToken === 'string' ? body.sessionToken : undefined,
     });

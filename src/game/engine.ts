@@ -78,9 +78,63 @@ export function createInitialProperties(
   return props;
 }
 
+export const DEFAULT_PLAYER_NAMES = [
+  'Atlas',
+  'Nova',
+  'Orion',
+  'Vega',
+  'Echo',
+  'Blaze',
+  'Zephyr',
+  'Koda',
+  'Maverick',
+  'Sora',
+  'Comet',
+  'Titan',
+];
+
+export function ensureUniquePlayerName(
+  desiredName: string | undefined,
+  existingPlayers: Player[],
+  excludePlayerId?: string,
+): string {
+  const used = new Set(
+    existingPlayers
+      .filter((p) => p.id !== excludePlayerId)
+      .map((p) => p.name.trim().toLowerCase()),
+  );
+  const trimmed = (desiredName ?? '').trim().slice(0, 20);
+  if (!trimmed || trimmed.toLowerCase() === 'player') {
+    for (const candidate of DEFAULT_PLAYER_NAMES) {
+      if (!used.has(candidate.toLowerCase())) {
+        return candidate;
+      }
+    }
+    let idx = 1;
+    while (used.has(`player ${idx}`)) {
+      idx += 1;
+    }
+    return `Player ${idx}`;
+  }
+
+  if (!used.has(trimmed.toLowerCase())) {
+    return trimmed;
+  }
+
+  let suffix = 2;
+  while (true) {
+    const tag = ` (${suffix})`;
+    const candidate = `${trimmed.slice(0, Math.max(1, 20 - tag.length))}${tag}`;
+    if (!used.has(candidate.toLowerCase())) {
+      return candidate;
+    }
+    suffix += 1;
+  }
+}
+
 export function createInitialGameState(
   roomCode = 'py8ve',
-  hostName = 'You',
+  hostName = '',
   initialRules: Partial<GameRules> = {},
   hostId = 'p_human',
 ): GameState {
@@ -91,9 +145,10 @@ export function createInitialGameState(
     startingCash: board.defaultStartingCash,
     ...initialRules,
   };
+  const resolvedHostName = ensureUniquePlayerName(hostName, []);
   const host: Player = {
     id: hostId,
-    name: hostName.trim().slice(0, 20) || 'You',
+    name: resolvedHostName,
     color: PLAYER_COLORS[0],
     isBot: false,
     isHost: true,
@@ -199,12 +254,14 @@ export function joinHumanPlayer(
   preferredColor?: string,
 ): GameState {
   const existing = state.players.find((p) => p.id === playerId);
-  const trimmedName = name.trim().slice(0, 20) || 'Player';
   if (existing) {
     const next = cloneState(state);
     const p = next.players.find((pl) => pl.id === playerId)!;
     p.connected = true;
-    if (name.trim()) p.name = trimmedName;
+    const trimmed = name.trim();
+    if (trimmed && trimmed.toLowerCase() !== 'player') {
+      p.name = ensureUniquePlayerName(trimmed, next.players, playerId);
+    }
     return next;
   }
 
@@ -229,6 +286,7 @@ export function joinHumanPlayer(
     }
   }
 
+  const uniqueName = ensureUniquePlayerName(name, next.players);
   const usedColors = new Set(next.players.map((p) => p.color));
   const color =
     preferredColor && !usedColors.has(preferredColor)
@@ -238,7 +296,7 @@ export function joinHumanPlayer(
 
   const newHuman: Player = {
     id: playerId,
-    name: trimmedName,
+    name: uniqueName,
     color,
     isBot: false,
     isHost: humans.length === 0,
@@ -365,6 +423,123 @@ export function removeBotPlayer(state: GameState, botId: string): GameState {
   return next;
 }
 
+export function kickPlayer(
+  state: GameState,
+  actorId: string,
+  targetPlayerId: string,
+): GameState {
+  const actor = getPlayerById(state, actorId);
+  const target = getPlayerById(state, targetPlayerId);
+  if (!actor || !actor.isHost || !target || target.id === actor.id) {
+    return state;
+  }
+
+  const next = cloneState(state);
+  const targetCopy = getPlayerById(next, targetPlayerId)!;
+
+  if (next.status === 'lobby') {
+    next.players = next.players.filter((p) => p.id !== targetPlayerId);
+    addLog(next, 'system', `was kicked from the room by ${actor.name}`, targetCopy);
+    if (!targetCopy.isBot) {
+      syncLobbyBots(next);
+    } else {
+      next.turnOrder = next.players.map((p) => p.id);
+    }
+    return next;
+  }
+
+  if (next.status === 'gameover') {
+    return state;
+  }
+
+  // Return all properties owned by the kicked player back to the bank
+  for (const tid of getPlayerPropertyIds(next, targetPlayerId)) {
+    next.properties[tid] = {
+      ownerId: null,
+      houses: 0,
+      mortgaged: false,
+    };
+  }
+
+  // Cancel any pending trades involving the kicked player
+  for (const t of next.trades) {
+    if (
+      t.status === 'pending' &&
+      (t.fromPlayerId === targetPlayerId || t.toPlayerId === targetPlayerId)
+    ) {
+      t.status = 'cancelled';
+    }
+  }
+
+  // Update active auction if kicked player was participating
+  if (next.auction) {
+    const wasTurnBidder = next.auction.currentTurnBidderId === targetPlayerId;
+    const idxInAuction = next.auction.activeBidderIds.indexOf(targetPlayerId);
+    next.auction.activeBidderIds = next.auction.activeBidderIds.filter(
+      (id) => id !== targetPlayerId,
+    );
+    if (next.auction.highestBidderId === targetPlayerId) {
+      next.auction.highestBidderId = null;
+      next.auction.highestBid = 0;
+    }
+    if (next.auction.activeBidderIds.length > 0 && wasTurnBidder) {
+      const nextIdx = Math.max(0, idxInAuction) % next.auction.activeBidderIds.length;
+      next.auction.currentTurnBidderId = next.auction.activeBidderIds[nextIdx];
+    }
+  }
+
+  const currentTurnPlayerId = next.turnOrder[next.currentTurnIndex];
+  const wasTheirTurn = currentTurnPlayerId === targetPlayerId;
+  const oldTurnIdx = next.currentTurnIndex;
+
+  next.players = next.players.filter((p) => p.id !== targetPlayerId);
+  next.turnOrder = next.turnOrder.filter((id) => id !== targetPlayerId);
+
+  addLog(next, 'system', `was kicked from the game by ${actor.name}`, targetCopy);
+
+  if (next.auction) {
+    finalizeAuctionIfComplete(next);
+  }
+
+  const survivors = getActivePlayers(next);
+  if (survivors.length <= 1) {
+    next.status = 'gameover';
+    next.turnPhase = 'game_over';
+    next.winnerId = survivors[0]?.id ?? null;
+    next.pendingTileId = null;
+    next.auction = null;
+    next.debtAmount = 0;
+    next.debtCreditorId = null;
+    if (survivors[0]) {
+      addLog(next, 'system', 'won the game!', survivors[0]);
+    }
+    return next;
+  }
+
+  if (next.turnOrder.length > 0) {
+    if (wasTheirTurn) {
+      next.currentTurnIndex = oldTurnIdx % next.turnOrder.length;
+      const candidate = getCurrentPlayer(next);
+      if (candidate?.bankrupt) {
+        advanceToNextActivePlayer(next);
+      }
+      next.doublesCount = 0;
+      next.lastRollWasDoubles = false;
+      next.hasRolledThisTurn = false;
+      next.pendingTileId = null;
+      next.debtAmount = 0;
+      next.debtCreditorId = null;
+      next.auction = null;
+      next.turnPhase = 'waiting_for_roll';
+    } else {
+      const keptIdx = next.turnOrder.indexOf(currentTurnPlayerId);
+      next.currentTurnIndex = keptIdx >= 0 ? keptIdx : 0;
+    }
+  }
+
+  return next;
+}
+
 export function updatePlayerAppearance(
   state: GameState,
   playerId: string,
@@ -375,7 +550,9 @@ export function updatePlayerAppearance(
   const player = next.players.find((p) => p.id === playerId);
   if (!player) return next;
   const trimmed = name.trim().slice(0, 20);
-  if (trimmed) player.name = trimmed;
+  if (trimmed) {
+    player.name = ensureUniquePlayerName(trimmed, next.players, playerId);
+  }
   if (color) player.color = color;
   return next;
 }

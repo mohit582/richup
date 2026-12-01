@@ -11,6 +11,7 @@ import {
   endTurn,
   getCurrentPlayer,
   joinHumanPlayer,
+  kickPlayer,
   leaveHumanPlayer,
   mortgageProperty,
   passAuction,
@@ -21,6 +22,7 @@ import {
   startGame,
   startOrSkipAuction,
   unmortgageProperty,
+  updatePlayerAppearance,
   updateRules,
 } from './engine.ts';
 import { evaluateBotTradeOffer, resolveBotDebt } from './bot.ts';
@@ -328,3 +330,65 @@ test('multiplayer joinHumanPlayer displaces bots in lobby and leaveHumanPlayer t
   assert.equal(humansAfter[0].id, 'u2');
   assert.equal(humansAfter[0].isHost, true);
 });
+
+test('joining players always receive distinct names even when blank or duplicated', () => {
+  let state = createInitialGameState('uniq1', '', { maxPlayers: 4 }, 'u1');
+  const hostName = state.players.find((p) => p.id === 'u1')!.name;
+  assert.notEqual(hostName, '');
+  assert.notEqual(hostName, 'Player');
+
+  state = joinHumanPlayer(state, 'u2', '');
+  state = joinHumanPlayer(state, 'u3', 'Player');
+  const u2 = state.players.find((p) => p.id === 'u2')!;
+  const u3 = state.players.find((p) => p.id === 'u3')!;
+  assert.equal(new Set([hostName, u2.name, u3.name]).size, 3);
+
+  // Explicit duplicate custom name deduplicates cleanly
+  state = joinHumanPlayer(state, 'u4', u2.name);
+  const u4 = state.players.find((p) => p.id === 'u4')!;
+  assert.notEqual(u4.name, u2.name);
+  assert.equal(u4.name, `${u2.name} (2)`);
+
+  // Renaming via updatePlayerAppearance also prevents name collisions
+  state = updatePlayerAppearance(state, 'u4', hostName, u4.color);
+  assert.equal(state.players.find((p) => p.id === 'u4')!.name, `${hostName} (2)`);
+});
+
+test('host can unilaterally kick players in lobby and mid-game while non-hosts cannot', () => {
+  let state = createInitialGameState('kick1', 'Creator', { maxPlayers: 3, allowBots: false, randomizePlayerOrder: false }, 'host_1');
+  state = joinHumanPlayer(state, 'guest_1', 'GuestOne');
+  state = joinHumanPlayer(state, 'guest_2', 'GuestTwo');
+
+  // Non-host cannot kick anyone
+  const blocked = kickPlayer(state, 'guest_1', 'guest_2');
+  assert.equal(blocked.players.length, 3);
+
+  // Host cannot kick themselves
+  const selfKick = kickPlayer(state, 'host_1', 'host_1');
+  assert.equal(selfKick.players.length, 3);
+
+  // Host kicks guest_1 in lobby -> removed immediately
+  state = kickPlayer(state, 'host_1', 'guest_1');
+  assert.equal(state.players.some((p) => p.id === 'guest_1'), false);
+  assert.equal(state.players.length, 2);
+
+  // Re-add guest_1, start game, give guest_1 a property & active turn, then host kicks mid-game
+  state = joinHumanPlayer(state, 'guest_1', 'GuestOne');
+  state = startGame(state, () => 0);
+  state.properties[1].ownerId = 'guest_2';
+  state.currentTurnIndex = state.turnOrder.indexOf('guest_2');
+  state.turnPhase = 'awaiting_buy_decision';
+  state.pendingTileId = 3;
+
+  state = kickPlayer(state, 'host_1', 'guest_2');
+  assert.equal(state.players.some((p) => p.id === 'guest_2'), false);
+  assert.equal(state.properties[1].ownerId, null);
+  assert.equal(state.turnPhase, 'waiting_for_roll');
+  assert.notEqual(getCurrentPlayer(state).id, 'guest_2');
+
+  // Kicking final other player triggers game over with host as winner
+  state = kickPlayer(state, 'host_1', 'guest_1');
+  assert.equal(state.status, 'gameover');
+  assert.equal(state.winnerId, 'host_1');
+});
+

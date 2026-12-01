@@ -30,6 +30,7 @@ interface MonopolyBoardProps {
   isAnimating: boolean;
   visualPositions: Record<string, number>;
   movingPlayerId: string | null;
+  moveStepTick: number;
   selectedTileId: number | null;
   onSelectTile: (tileId: number) => void;
   onStartGame: () => void;
@@ -131,6 +132,7 @@ export function MonopolyBoard({
   isAnimating,
   visualPositions,
   movingPlayerId,
+  moveStepTick,
   selectedTileId,
   onSelectTile,
   onStartGame,
@@ -160,8 +162,7 @@ export function MonopolyBoard({
     pendingTile?.price !== undefined && currentPlayer.cash >= pendingTile.price;
   const canPayDebt = currentPlayer.cash >= state.debtAmount;
 
-  const activePlayers =
-    state.status === 'lobby' ? [] : state.players.filter((p) => !p.bankrupt);
+  const activePlayers = state.players.filter((p) => !p.bankrupt);
 
   const tileBuckets = new Map<number, string[]>();
   for (const p of activePlayers) {
@@ -235,19 +236,20 @@ export function MonopolyBoard({
                     top: `${anchor.y + dy}%`,
                     transform: 'translate(-50%, -50%)',
                     transition:
-                      'left 135ms cubic-bezier(0.22, 1, 0.36, 1), top 135ms cubic-bezier(0.22, 1, 0.36, 1)',
+                      'left 140ms cubic-bezier(0.22, 1, 0.36, 1), top 140ms cubic-bezier(0.22, 1, 0.36, 1)',
                   }}
-                  className={`absolute flex items-center justify-center ${
+                  className={`absolute flex flex-col items-center justify-center ${
                     isMoving ? 'z-40' : isTurn ? 'z-30' : 'z-20'
                   }`}
                 >
                   <div
+                    key={isMoving ? `step_${moveStepTick}` : 'idle'}
                     style={{ backgroundColor: player.color }}
-                    className={`w-4 h-4 sm:w-5 sm:h-5 rounded-full border-2 border-white shadow-[0_3px_10px_rgba(0,0,0,0.85)] flex items-center justify-center transition-transform duration-150 ${
+                    className={`w-4 h-4 sm:w-5 sm:h-5 rounded-full border-2 border-white shadow-[0_4px_12px_rgba(0,0,0,0.85),inset_0_2px_3px_rgba(255,255,255,0.45)] flex items-center justify-center transition-transform duration-150 ${
                       isMoving
-                        ? 'scale-125 -translate-y-1.5 ring-4 ring-white/40'
+                        ? 'animate-token-hop ring-4 ring-white/45'
                         : isTurn
-                          ? 'scale-110 ring-2 ring-white/50'
+                          ? 'scale-110 ring-2 ring-white/55'
                           : ''
                     }`}
                   >
@@ -309,7 +311,9 @@ export function MonopolyBoard({
               <div className="flex flex-col items-center gap-2.5 w-full max-w-md">
                 <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-200">
                   <span
-                    className="w-3 h-3 rounded-full border border-white/80 shrink-0"
+                    className={`w-3 h-3 rounded-full border border-white/80 shrink-0 ${
+                      isRolling || isAnimating ? 'animate-pulse' : ''
+                    }`}
                     style={{ backgroundColor: currentPlayer.color }}
                   />
                   <span>
@@ -330,7 +334,7 @@ export function MonopolyBoard({
 
                 {/* Human Controls */}
                 {isHumanTurn && !isRolling && !isAnimating && (
-                  <div className="flex flex-wrap items-center justify-center gap-2">
+                  <div className="flex flex-wrap items-center justify-center gap-2 animate-pop-in">
                     {state.turnPhase === 'waiting_for_roll' && (
                       <>
                         <button
@@ -497,10 +501,12 @@ export function MonopolyBoard({
                 data-testid="game-log"
                 className="w-full max-h-[145px] sm:max-h-[180px] overflow-y-auto px-2 py-1 space-y-1.5 text-center"
               >
-                {state.logs.map((entry) => (
+                {state.logs.map((entry, idx) => (
                   <div
                     key={entry.id}
-                    className="flex items-center justify-center gap-1.5 text-xs text-slate-300 leading-snug"
+                    className={`flex items-center justify-center gap-1.5 text-xs text-slate-300 leading-snug ${
+                      idx === 0 ? 'animate-log-entry' : ''
+                    }`}
                   >
                     <LogIcon icon={entry.icon} />
                     <span>
