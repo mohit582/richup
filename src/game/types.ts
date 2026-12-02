@@ -97,6 +97,16 @@ export interface GameRules {
   randomizePlayerOrder: boolean;
 }
 
+export interface PlayerStats {
+  totalRentCollected: number;
+  totalRentPaid: number;
+  timesInPrison: number;
+  turnsTaken: number;
+  doublesRolled: number;
+  housesBuilt: number;
+  tradesCompleted: number;
+}
+
 export interface Player {
   id: string;
   name: string;
@@ -110,6 +120,7 @@ export interface Player {
   prisonTurns: number;
   getOutOfPrisonCards: number;
   bankrupt: boolean;
+  stats: PlayerStats;
 }
 
 export type TurnPhase =

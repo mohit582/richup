@@ -1,25 +1,14 @@
+import { useEffect, useRef, useState } from 'react';
+import { GROUP_COLORS, getBoardConfig, getBoardTile, getTileGridPosition } from '../game/board';
 import {
-  ArrowRight,
-  Building2,
-  Check,
-  Coins,
-  Dice5,
-  Disc3,
-  Flag,
-  Gavel,
-  HandCoins,
-  Handshake,
-  Home,
-  KeyRound,
-  Landmark,
-  Lock,
-  Palmtree,
-  Play,
-  Sparkles,
-} from 'lucide-react';
-import { getBoardConfig, getBoardTile, getTileGridPosition } from '../game/board';
-import { getCurrentPlayer, getPlayerById } from '../game/engine';
-import type { GameLogEntry, GameState } from '../game/types';
+  canBuildHouse,
+  canMortgageProperty,
+  canSellHouse,
+  getCurrentPlayer,
+  getPlayerById,
+  getUnmortgageCost,
+} from '../game/engine';
+import type { GameState } from '../game/types';
 import { BoardTile } from './BoardTile';
 import { Dice3D } from './Dice3D';
 
@@ -32,7 +21,12 @@ interface MonopolyBoardProps {
   movingPlayerId: string | null;
   moveStepTick: number;
   selectedTileId: number | null;
-  onSelectTile: (tileId: number) => void;
+  onSelectTile: (tileId: number | null) => void;
+  onInspectDeedModal: (tileId: number) => void;
+  onBuildHouse: (tileId: number) => void;
+  onSellHouse: (tileId: number) => void;
+  onMortgage: (tileId: number) => void;
+  onUnmortgage: (tileId: number) => void;
   onStartGame: () => void;
   onRollDice: () => void;
   onBuyProperty: () => void;
@@ -46,7 +40,7 @@ interface MonopolyBoardProps {
   onOpenAuctionModal: () => void;
 }
 
-const CORNER_WEIGHT = 1.42;
+const CORNER_WEIGHT = 1.5;
 
 function trackCenterPercent(index1toN: number, sideLength: number): number {
   const middleCount = sideLength - 2;
@@ -58,72 +52,15 @@ function trackCenterPercent(index1toN: number, sideLength: number): number {
   return ((CORNER_WEIGHT + (index1toN - 2) + 0.5) / totalWeight) * 100;
 }
 
-function getTileAnchorPercent(
-  tileId: number,
-  sideLength: number,
-): { x: number; y: number } {
-  const { row, col, side } = getTileGridPosition(tileId, sideLength);
-  let x = trackCenterPercent(col, sideLength);
-  let y = trackCenterPercent(row, sideLength);
-
-  const nudgeCorner = sideLength <= 5 ? 3.5 : sideLength >= 13 ? 1.5 : 2.1;
-  const nudgeSide = sideLength <= 5 ? 1.4 : sideLength >= 13 ? 0.5 : 0.7;
-
-  if (side === 'corner') {
-    y += nudgeCorner;
-  } else if (side === 'top') {
-    y -= nudgeSide;
-  } else if (side === 'bottom') {
-    y += nudgeSide;
-  } else if (side === 'left') {
-    x -= nudgeSide;
-  } else if (side === 'right') {
-    x += nudgeSide;
-  }
-  return { x, y };
-}
-
-const CLUSTER_OFFSETS: [number, number][] = [
-  [-1.15, -0.75],
-  [1.15, -0.75],
-  [-1.15, 0.95],
-  [1.15, 0.95],
-  [0, -1.4],
-  [0, 1.4],
-  [-1.7, 0.1],
-  [1.7, 0.1],
-];
-
-function LogIcon({ icon }: { icon: GameLogEntry['icon'] }) {
-  switch (icon) {
-    case 'buy':
-      return <Home className="w-3.5 h-3.5 text-emerald-400 shrink-0" />;
-    case 'rent':
-      return <HandCoins className="w-3.5 h-3.5 text-amber-400 shrink-0" />;
-    case 'tax':
-      return <Landmark className="w-3.5 h-3.5 text-rose-400 shrink-0" />;
-    case 'prison':
-      return <Lock className="w-3.5 h-3.5 text-orange-400 shrink-0" />;
-    case 'card':
-      return <Sparkles className="w-3.5 h-3.5 text-pink-400 shrink-0" />;
-    case 'trade':
-      return <Handshake className="w-3.5 h-3.5 text-sky-400 shrink-0" />;
-    case 'auction':
-      return <Gavel className="w-3.5 h-3.5 text-violet-400 shrink-0" />;
-    case 'build':
-      return <Building2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />;
-    case 'bankrupt':
-      return <Flag className="w-3.5 h-3.5 text-rose-500 shrink-0" />;
-    case 'vacation':
-      return <Palmtree className="w-3.5 h-3.5 text-sky-300 shrink-0" />;
-    case 'wheel':
-      return <Disc3 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />;
-    case 'dice':
-      return <Dice5 className="w-3.5 h-3.5 text-[#9d92ff] shrink-0" />;
-    default:
-      return <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />;
-  }
-}
+const SPECIAL_POP_DESC: Record<string, string> = {
+  start: 'Collect your salary every time you pass.',
+  prison: 'Just visiting, or serving a skipped turn.',
+  vacation: 'A quiet rest stop. With Vacation cash on, taxes pile up here.',
+  go_to_prison: 'Go directly to prison and skip turns until free.',
+  treasure: 'Draw a treasure chest card for bonuses or surprises.',
+  surprise: 'Surprise! It could be a prize, a fee, movement, or prison.',
+  wheel: 'Spin the Lucky Wheel for jackpots, free upgrades, or twists!',
+};
 
 export function MonopolyBoard({
   state,
@@ -135,6 +72,11 @@ export function MonopolyBoard({
   moveStepTick,
   selectedTileId,
   onSelectTile,
+  onInspectDeedModal,
+  onBuildHouse,
+  onSellHouse,
+  onMortgage,
+  onUnmortgage,
   onStartGame,
   onRollDice,
   onBuyProperty,
@@ -179,17 +121,82 @@ export function MonopolyBoard({
     ? getBoardTile(state.rules.boardMap, state.auction.tileId)
     : undefined;
 
+  // Floating #pop popover anchored next to clicked tile
+  const [popPos, setPopPos] = useState<{ left: number; top: number } | null>(null);
+  const popRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (selectedTileId === null) {
+      setPopPos(null);
+    }
+  }, [selectedTileId]);
+
+  useEffect(() => {
+    if (selectedTileId === null) return;
+    const onDocClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (target.closest('.pt-pop') || target.closest('.pt-tile')) return;
+      onSelectTile(null);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onSelectTile(null);
+    };
+    document.addEventListener('click', onDocClick);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('click', onDocClick);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [selectedTileId, onSelectTile]);
+
+  const handleTileClick = (tileId: number, el: HTMLElement) => {
+    const rect = el.getBoundingClientRect();
+    const popW = 224;
+    const popH = 220;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const left =
+      rect.right + 10 + popW < vw
+        ? rect.right + 10
+        : Math.max(8, rect.left - 10 - popW);
+    const top = Math.min(Math.max(8, rect.top + rect.height / 2 - popH / 2), vh - popH - 8);
+    setPopPos({ left, top });
+    onSelectTile(tileId);
+  };
+
+  const selectedTile =
+    selectedTileId !== null
+      ? getBoardTile(state.rules.boardMap, selectedTileId)
+      : undefined;
+  const selectedProp =
+    selectedTile && state.properties[selectedTile.id]
+      ? state.properties[selectedTile.id]
+      : undefined;
+  const selectedOwner = selectedProp?.ownerId
+    ? getPlayerById(state, selectedProp.ownerId)
+    : undefined;
+  const selectedAccent = selectedTile
+    ? selectedOwner?.color ??
+      selectedTile.colorHex ??
+      (selectedTile.group ? GROUP_COLORS[selectedTile.group] : 'var(--ln)')
+    : 'var(--ln)';
+
+  const density =
+    sideLength >= 13 ? 'compact' : sideLength <= 5 ? 'wide' : 'normal';
+
   return (
-    <div className="flex items-center justify-center w-full h-full min-h-0 p-1 sm:p-2">
+    <div className="w-full h-full flex items-center justify-center min-h-0 min-w-0">
       <div
         data-testid="monopoly-board"
+        data-density={density}
         style={{
-          gridTemplateColumns: `1.42fr repeat(${middleTracks}, 1fr) 1.42fr`,
-          gridTemplateRows: `1.42fr repeat(${middleTracks}, 1fr) 1.42fr`,
+          gridTemplateColumns: `minmax(0, 1.5fr) repeat(${middleTracks}, minmax(0, 1fr)) minmax(0, 1.5fr)`,
+          gridTemplateRows: `minmax(0, 1.5fr) repeat(${middleTracks}, minmax(0, 1fr)) minmax(0, 1.5fr)`,
         }}
-        className="relative grid gap-[1px] bg-[#2a2340] rounded-xl overflow-hidden shadow-[0_20px_60px_rgba(0,0,0,0.65)] border border-[#322b4d] aspect-square w-full max-w-[min(calc(100vh-20px),860px)] max-h-[min(calc(100vh-20px),860px)]"
+        className="pt-board"
       >
-        {/* Render all perimeter tiles for active board map */}
+        {/* All Perimeter Tiles */}
         {board.tiles.map((tile) => {
           const propState = state.properties[tile.id];
           const owner = propState?.ownerId
@@ -207,122 +214,103 @@ export function MonopolyBoard({
               vacationCashEnabled={state.rules.vacationCash}
               isHighlighted={selectedTileId === tile.id}
               isActiveLanding={activeLandingTileId === tile.id}
-              onSelect={onSelectTile}
+              onSelect={handleTileClick}
             />
           );
         })}
 
-        {/* Smooth Animated Player Tokens Overlay */}
-        {activePlayers.length > 0 && (
-          <div className="absolute inset-0 pointer-events-none z-30">
-            {activePlayers.map((player) => {
-              const pos = visualPositions[player.id] ?? player.position;
-              const anchor = getTileAnchorPercent(pos, sideLength);
-              const bucket = tileBuckets.get(pos) ?? [player.id];
-              const idxInBucket = bucket.indexOf(player.id);
-              const [dx, dy] =
-                bucket.length > 1
-                  ? CLUSTER_OFFSETS[idxInBucket % CLUSTER_OFFSETS.length]
-                  : [0, 0];
-              const isMoving = movingPlayerId === player.id;
-              const isTurn = state.status === 'playing' && currentPlayer.id === player.id;
+        {/* Persistent Smooth-Transition Player Tokens (.tk) */}
+        {activePlayers.map((player) => {
+          const pos = visualPositions[player.id] ?? player.position;
+          const { row, col } = getTileGridPosition(pos, sideLength);
+          const bucket = tileBuckets.get(pos) ?? [player.id];
+          const j = bucket.indexOf(player.id);
+          const m = bucket.length;
+          const dx = m > 1 ? (j % 2 ? 7 : -7) : 0;
+          const dy = m > 2 ? (j > 1 ? 7 : -7) : 0;
+          const cornerYOffset = pos === 0 ? (sideLength <= 5 ? 3.2 : 1.8) : 0;
+          const isMoving = movingPlayerId === player.id;
+          const isTurn =
+            state.status === 'playing' &&
+            currentPlayer.id === player.id &&
+            state.turnPhase !== 'game_over';
 
-              return (
-                <div
-                  key={player.id}
-                  title={player.name}
-                  style={{
-                    left: `${anchor.x + dx}%`,
-                    top: `${anchor.y + dy}%`,
-                    transform: 'translate(-50%, -50%)',
-                    transition:
-                      'left 140ms cubic-bezier(0.22, 1, 0.36, 1), top 140ms cubic-bezier(0.22, 1, 0.36, 1)',
-                  }}
-                  className={`absolute flex flex-col items-center justify-center ${
-                    isMoving ? 'z-40' : isTurn ? 'z-30' : 'z-20'
-                  }`}
-                >
-                  <div
-                    key={isMoving ? `step_${moveStepTick}` : 'idle'}
-                    style={{ backgroundColor: player.color }}
-                    className={`w-4 h-4 sm:w-5 sm:h-5 rounded-full border-2 border-white shadow-[0_4px_12px_rgba(0,0,0,0.85),inset_0_2px_3px_rgba(255,255,255,0.45)] flex items-center justify-center transition-transform duration-150 ${
-                      isMoving
-                        ? 'animate-token-hop ring-4 ring-white/45'
-                        : isTurn
-                          ? 'scale-110 ring-2 ring-white/55'
-                          : ''
-                    }`}
-                  >
-                    <span className="w-1.5 h-1.5 rounded-full bg-white/85" />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+          return (
+            <span
+              key={player.id}
+              title={player.name}
+              style={{
+                left: `${trackCenterPercent(col, sideLength)}%`,
+                top: `${trackCenterPercent(row, sideLength) + cornerYOffset}%`,
+                marginLeft: `calc(var(--s) / -2 + ${dx}px)`,
+                marginTop: `calc(var(--s) / -2 + ${dy}px)`,
+                backgroundColor: player.color,
+                color: player.color,
+              }}
+              className={`pt-tk${isTurn ? ' act' : ''}${
+                isMoving ? ' hop' : ''
+              }`}
+              data-step={isMoving ? moveStepTick : undefined}
+            />
+          );
+        })}
 
-        {/* Center Board Arena */}
+        {/* Center Board Arena (#mid) */}
         <div
           style={{
-            gridColumn: `2 / ${sideLength}`,
-            gridRow: `2 / ${sideLength}`,
-            backgroundColor: board.boardBg,
+            gridArea: `2 / 2 / ${sideLength} / ${sideLength}`,
           }}
-          className="flex flex-col items-center justify-center gap-3 sm:gap-4 p-3 sm:p-6 overflow-hidden relative"
+          className="pt-mid"
         >
-          {/* Active Board Subtitle */}
-          <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-slate-400 select-none">
+          <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--mt)] select-none">
             {board.name} · {board.tileCount} Spaces
           </div>
 
-          <div className="flex flex-col items-center justify-center gap-3 w-full">
-            <Dice3D dice={state.dice} rolling={isRolling} />
+          <Dice3D dice={state.dice} rolling={isRolling} />
 
-            {/* Lobby Start CTA */}
+          <div className="flex flex-col items-center gap-2.5 w-full max-w-md">
             {state.status === 'lobby' && (
-              <div className="flex flex-col items-center gap-2 text-center">
+              <>
                 {isHost ? (
                   <button
                     type="button"
                     data-start="true"
                     disabled={state.players.length < 2}
                     onClick={onStartGame}
-                    className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-[#7b6cf6] hover:bg-[#6a5be2] active:scale-[0.98] disabled:opacity-40 text-white font-bold text-sm sm:text-base shadow-[0_6px_24px_rgba(123,108,246,0.45)] transition-all cursor-pointer"
+                    className="pt-btn pt-btn-pri text-sm px-5 py-2 animate-pop-in"
                   >
-                    <Play className="w-4 h-4 fill-current" />
-                    <span>Start Game</span>
+                    ▶ Start Game
                   </button>
                 ) : (
-                  <div className="px-4 py-2 rounded-lg bg-[#201b32] border border-[#32294d] text-xs font-semibold text-slate-200">
-                    Waiting for host to start the game...
+                  <div className="pt-badge px-3 py-1.5 text-xs">
+                    Waiting for host to start the game…
                   </div>
                 )}
-                <p className="text-[11px] text-slate-400 max-w-xs">{board.mechanicSummary}</p>
+                <div className="text-[11px] text-[var(--mt)] max-w-xs">
+                  {board.mechanicSummary}
+                </div>
                 {isHost && state.players.length < 2 && (
-                  <p className="text-xs text-amber-300">
+                  <div className="text-[11px] text-amber-300">
                     Add at least 1 bot or invite another player to start
-                  </p>
+                  </div>
                 )}
-              </div>
+              </>
             )}
 
-            {/* Active Playing Turn Controls */}
             {state.status === 'playing' && (
-              <div className="flex flex-col items-center gap-2.5 w-full max-w-md">
-                <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-200">
-                  <span
-                    className={`w-3 h-3 rounded-full border border-white/80 shrink-0 ${
-                      isRolling || isAnimating ? 'animate-pulse' : ''
-                    }`}
+              <>
+                <div className="flex items-center justify-center gap-1.5 text-xs sm:text-sm font-semibold">
+                  <i
+                    className="pt-dot"
                     style={{ backgroundColor: currentPlayer.color }}
                   />
                   <span>
                     {currentPlayer.name} is{' '}
                     {isRolling
-                      ? 'rolling...'
+                      ? 'rolling…'
                       : isAnimating
-                        ? 'moving...'
-                        : 'playing...'}
+                        ? 'moving…'
+                        : 'playing…'}
                     {!isRolling &&
                     !isAnimating &&
                     state.lastRollWasDoubles &&
@@ -332,7 +320,6 @@ export function MonopolyBoard({
                   </span>
                 </div>
 
-                {/* Human Controls */}
                 {isHumanTurn && !isRolling && !isAnimating && (
                   <div className="flex flex-wrap items-center justify-center gap-2 animate-pop-in">
                     {state.turnPhase === 'waiting_for_roll' && (
@@ -340,90 +327,86 @@ export function MonopolyBoard({
                         <button
                           type="button"
                           onClick={onRollDice}
-                          className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-[#7b6cf6] hover:bg-[#6a5be2] active:scale-[0.98] text-white font-bold text-sm shadow-[0_6px_20px_rgba(123,108,246,0.4)] transition-all cursor-pointer"
+                          className="pt-btn pt-btn-pri"
                         >
-                          <Dice5 className="w-4 h-4" />
-                          <span>
-                            {currentPlayer.inPrison ? 'Roll for doubles' : 'Roll the dice'}
-                          </span>
+                          🎲{' '}
+                          {currentPlayer.inPrison
+                            ? 'Roll for doubles'
+                            : 'Roll the dice'}
                         </button>
-                        {currentPlayer.inPrison && currentPlayer.cash >= board.prisonBail && (
-                          <button
-                            type="button"
-                            onClick={onPayPrisonFine}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#2a233d] hover:bg-[#362d4e] text-slate-100 font-semibold text-xs sm:text-sm transition-colors cursor-pointer"
-                          >
-                            <Coins className="w-4 h-4 text-amber-400" />
-                            <span>Pay ${board.prisonBail}</span>
-                          </button>
-                        )}
-                        {currentPlayer.inPrison && currentPlayer.getOutOfPrisonCards > 0 && (
-                          <button
-                            type="button"
-                            onClick={onUsePrisonCard}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs sm:text-sm transition-colors cursor-pointer"
-                          >
-                            <KeyRound className="w-4 h-4" />
-                            <span>Use Free Card</span>
-                          </button>
-                        )}
+                        {currentPlayer.inPrison &&
+                          currentPlayer.cash >= board.prisonBail && (
+                            <button
+                              type="button"
+                              onClick={onPayPrisonFine}
+                              className="pt-btn"
+                            >
+                              Pay ${board.prisonBail}
+                            </button>
+                          )}
+                        {currentPlayer.inPrison &&
+                          currentPlayer.getOutOfPrisonCards > 0 && (
+                            <button
+                              type="button"
+                              onClick={onUsePrisonCard}
+                              className="pt-btn pt-btn-pri"
+                            >
+                              Use Free Card
+                            </button>
+                          )}
                       </>
                     )}
 
                     {state.turnPhase === 'awaiting_buy_decision' && pendingTile && (
-                      <div className="flex items-center gap-2.5">
-                        <button
-                          type="button"
-                          onClick={onAuctionProperty}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#2a233d] hover:bg-[#382f52] text-slate-100 font-semibold text-xs sm:text-sm transition-colors cursor-pointer"
-                        >
-                          <Gavel className="w-4 h-4 text-[#9d92ff]" />
-                          <span>{state.rules.allowAuction ? 'Auction' : 'Skip'}</span>
-                        </button>
+                      <>
                         <button
                           type="button"
                           disabled={!canAffordPending}
                           onClick={onBuyProperty}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#7b6cf6] hover:bg-[#6a5be2] disabled:opacity-40 text-white font-bold text-xs sm:text-sm shadow-[0_6px_20px_rgba(123,108,246,0.4)] transition-all cursor-pointer"
+                          className="pt-btn pt-btn-pri"
                         >
-                          <span>Buy for ${pendingTile.price}</span>
+                          Buy {pendingTile.name} · ${pendingTile.price}
                         </button>
-                      </div>
+                        <button
+                          type="button"
+                          onClick={onAuctionProperty}
+                          className="pt-btn"
+                        >
+                          {state.rules.allowAuction ? 'Auction' : 'Skip'}
+                        </button>
+                      </>
                     )}
 
                     {state.turnPhase === 'awaiting_wheel_spin' && (
                       <button
                         type="button"
                         onClick={onOpenWheelModal}
-                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white font-bold text-sm shadow-[0_6px_22px_rgba(16,185,129,0.45)] transition-all cursor-pointer"
+                        className="pt-btn pt-btn-pri"
                       >
-                        <Disc3 className="w-4 h-4 animate-spin" />
-                        <span>Spin Lucky Wheel!</span>
+                        🎡 Spin Lucky Wheel!
                       </button>
                     )}
 
                     {state.turnPhase === 'debt_resolution' && (
                       <div className="flex flex-col items-center gap-1.5">
-                        <p className="text-xs text-rose-300 font-medium text-center">
-                          You owe ${state.debtAmount}. Sell buildings, mortgage properties, or declare bankruptcy.
-                        </p>
+                        <div className="text-xs text-rose-300">
+                          You owe ${state.debtAmount}. Sell houses, mortgage, or declare bankruptcy.
+                        </div>
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
                             disabled={!canPayDebt}
                             onClick={onPayDebt}
-                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-bold text-xs sm:text-sm transition-colors cursor-pointer"
+                            className="pt-btn pt-btn-pri"
                           >
-                            <Check className="w-4 h-4" />
-                            <span>Pay ${state.debtAmount}</span>
+                            Pay ${state.debtAmount}
                           </button>
                           <button
                             type="button"
                             onClick={onDeclareBankruptcy}
-                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs sm:text-sm transition-colors cursor-pointer"
+                            className="pt-btn pt-btn-danger"
                           >
-                            <Flag className="w-4 h-4" />
-                            <span>Bankrupt</span>
+                            Bankrupt
                           </button>
                         </div>
                       </div>
@@ -433,14 +416,12 @@ export function MonopolyBoard({
                       <button
                         type="button"
                         onClick={onEndTurn}
-                        className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-[#7b6cf6] hover:bg-[#6a5be2] active:scale-[0.98] text-white font-bold text-sm shadow-[0_6px_20px_rgba(123,108,246,0.4)] transition-all cursor-pointer"
+                        className="pt-btn pt-btn-pri"
                       >
-                        <Check className="w-4 h-4" />
-                        <span>
-                          {state.lastRollWasDoubles && !currentPlayer.inPrison
-                            ? 'Roll doubles again'
-                            : 'End turn'}
-                        </span>
+                        ✓{' '}
+                        {state.lastRollWasDoubles && !currentPlayer.inPrison
+                          ? 'Roll doubles again'
+                          : 'End turn'}
                       </button>
                     )}
                   </div>
@@ -450,73 +431,65 @@ export function MonopolyBoard({
                   <button
                     type="button"
                     onClick={onOpenAuctionModal}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#13101d] font-bold text-xs sm:text-sm shadow transition-colors cursor-pointer"
+                    className="pt-btn pt-btn-pri animate-pop-in"
                   >
-                    <Gavel className="w-4 h-4" />
-                    <span>
-                      Auction Live: {auctionTile.name} (${state.auction.highestBid})
-                    </span>
+                    Auction: {auctionTile.name} (${state.auction.highestBid})
                   </button>
                 )}
 
-                {/* Drawn Card Banner */}
                 {state.lastDrawnCard && !isRolling && (
-                  <div className="w-full max-w-sm rounded-lg bg-[#211b33] border border-[#382f54] px-3 py-2 text-center">
-                    <div className="text-[11px] font-bold text-[#a99eff] uppercase tracking-wider">
-                      {state.lastDrawnCard.deck === 'surprise' ? 'Surprise' : 'Treasure'} ·{' '}
-                      {state.lastDrawnCard.title}
+                  <div className="pt-card py-2 px-3 max-w-xs text-center">
+                    <div className="text-[11px] font-bold uppercase text-[#a99eff]">
+                      {state.lastDrawnCard.deck === 'surprise'
+                        ? 'Surprise'
+                        : 'Treasure'}{' '}
+                      · {state.lastDrawnCard.title}
                     </div>
-                    <div className="text-xs text-slate-200 mt-0.5">
+                    <div className="text-[11px] text-[var(--tx)] mt-0.5">
                       {state.lastDrawnCard.description}
                     </div>
                   </div>
                 )}
 
-                {/* Wheel Outcome Banner */}
                 {state.lastWheelOutcome && !isRolling && (
-                  <div className="w-full max-w-sm rounded-lg bg-[#162724] border border-emerald-500/40 px-3 py-2 text-center">
-                    <div className="text-[11px] font-bold text-emerald-400 uppercase tracking-wider">
+                  <div className="pt-card py-2 px-3 max-w-xs text-center">
+                    <div className="text-[11px] font-bold uppercase text-emerald-400">
                       Lucky Wheel · {state.lastWheelOutcome.label}
                     </div>
-                    <div className="text-xs text-slate-200 mt-0.5">
+                    <div className="text-[11px] text-[var(--tx)] mt-0.5">
                       {state.lastWheelOutcome.description}
                     </div>
                   </div>
                 )}
-              </div>
+              </>
             )}
           </div>
 
-          {/* Center Scrollable Action Log Feed */}
+          {/* Center Scrollable Action Log (#log) */}
           {sideLength >= 9 && (
-            <div className="w-full max-w-md min-h-0 flex flex-col justify-start overflow-hidden">
+            <div className="w-full max-w-md min-h-0 flex flex-col items-center overflow-hidden">
               {state.rules.vacationCash && state.vacationPot > 0 && (
-                <div className="mb-2 mx-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-[#201b30] border border-[#322a4a] text-xs font-semibold text-emerald-400 tabular-nums">
-                  <Palmtree className="w-3.5 h-3.5" />
-                  <span>Vacation cash pot: ${state.vacationPot}</span>
+                <div className="pt-badge mb-1.5 text-emerald-300 font-semibold tabular-nums">
+                  🏝️ Vacation cash pot: ${state.vacationPot}
                 </div>
               )}
 
               <div
                 data-testid="game-log"
-                className="w-full max-h-[145px] sm:max-h-[180px] overflow-y-auto px-2 py-1 space-y-1.5 text-center"
+                className="w-full max-h-[135px] sm:max-h-[165px] overflow-y-auto px-2 text-[11px] text-[var(--mt)] space-y-0.5"
               >
                 {state.logs.map((entry, idx) => (
                   <div
                     key={entry.id}
-                    className={`flex items-center justify-center gap-1.5 text-xs text-slate-300 leading-snug ${
-                      idx === 0 ? 'animate-log-entry' : ''
-                    }`}
+                    style={{ opacity: Math.max(0.28, 1 - idx * 0.11) }}
+                    className={idx === 0 ? 'animate-log-entry' : ''}
                   >
-                    <LogIcon icon={entry.icon} />
-                    <span>
-                      {entry.playerName && (
-                        <strong className="font-bold text-white mr-1">
-                          {entry.playerName}
-                        </strong>
-                      )}
-                      <span className="text-slate-300">{entry.text}</span>
-                    </span>
+                    {entry.playerName && (
+                      <strong className="text-[var(--tx)] mr-1">
+                        {entry.playerName}
+                      </strong>
+                    )}
+                    <span>{entry.text}</span>
                   </div>
                 ))}
               </div>
@@ -524,6 +497,139 @@ export function MonopolyBoard({
           )}
         </div>
       </div>
+
+      {/* Floating Tile Info Popover (#pop) beside clicked tile */}
+      {selectedTile && popPos && (
+        <div
+          ref={popRef}
+          id="pop"
+          role="dialog"
+          aria-label={selectedTile.name}
+          style={{ left: `${popPos.left}px`, top: `${popPos.top}px` }}
+          className="pt-pop"
+        >
+          <i
+            className="pt-pop-bar"
+            style={{ backgroundColor: selectedAccent }}
+          />
+          <div className="pt-pop-body">
+            <h5>{selectedTile.name}</h5>
+
+            {selectedTile.price !== undefined ? (
+              <>
+                <div className="pt-kv">
+                  <span>Price</span>
+                  <b>${selectedTile.price}</b>
+                </div>
+                <div className="pt-kv">
+                  <span>Rent</span>
+                  <b>
+                    {selectedTile.type === 'airport'
+                      ? '$25 × airports'
+                      : selectedTile.type === 'utility'
+                        ? '4× dice (10× both)'
+                        : selectedTile.rents
+                          ? `$${selectedTile.rents[0]}${
+                              state.rules.doubleRentOnFullSet
+                                ? ` · $${selectedTile.rents[0] * 2} set`
+                                : ''
+                            }`
+                          : '—'}
+                  </b>
+                </div>
+                <div className="pt-kv">
+                  <span>Owner</span>
+                  <b>{selectedOwner ? selectedOwner.name : 'Bank'}</b>
+                </div>
+                {selectedProp && selectedProp.houses > 0 && (
+                  <div className="pt-kv">
+                    <span>Buildings</span>
+                    <b>
+                      {selectedProp.houses === 5
+                        ? 'Hotel'
+                        : `${selectedProp.houses} house(s)`}
+                    </b>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-1.5 mt-2.5">
+                  {selectedOwner?.id === humanPlayerId &&
+                    selectedTile.type === 'property' && (
+                      <>
+                        {canBuildHouse(state, humanPlayerId, selectedTile.id).ok && (
+                          <button
+                            type="button"
+                            onClick={() => onBuildHouse(selectedTile.id)}
+                            className="pt-btn pt-btn-pri text-[11px] py-1 px-2"
+                          >
+                            + Build (${selectedTile.houseCost})
+                          </button>
+                        )}
+                        {canSellHouse(state, humanPlayerId, selectedTile.id).ok && (
+                          <button
+                            type="button"
+                            onClick={() => onSellHouse(selectedTile.id)}
+                            className="pt-btn text-[11px] py-1 px-2"
+                          >
+                            - Sell
+                          </button>
+                        )}
+                      </>
+                    )}
+
+                  {selectedOwner?.id === humanPlayerId &&
+                    state.rules.allowMortgage &&
+                    selectedProp &&
+                    (selectedProp.mortgaged ? (
+                      <button
+                        type="button"
+                        disabled={
+                          (humanPlayer?.cash ?? 0) <
+                          getUnmortgageCost(selectedTile.id, state.rules.boardMap)
+                        }
+                        onClick={() => onUnmortgage(selectedTile.id)}
+                        className="pt-btn text-[11px] py-1 px-2"
+                      >
+                        Unmortgage
+                      </button>
+                    ) : canMortgageProperty(state, humanPlayerId, selectedTile.id)
+                        .ok ? (
+                      <button
+                        type="button"
+                        onClick={() => onMortgage(selectedTile.id)}
+                        className="pt-btn text-[11px] py-1 px-2"
+                      >
+                        Mortgage
+                      </button>
+                    ) : null)}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const tid = selectedTile.id;
+                      onSelectTile(null);
+                      onInspectDeedModal(tid);
+                    }}
+                    className="pt-btn text-[11px] py-1 px-2 ml-auto"
+                  >
+                    Deed
+                  </button>
+                </div>
+              </>
+            ) : (
+              <p>
+                {selectedTile.type === 'tax'
+                  ? selectedTile.taxRate
+                    ? `Pay ${Math.round(selectedTile.taxRate * 100)}% of your cash.`
+                    : `Pay $${selectedTile.taxFlat ?? 75}.`
+                  : selectedTile.type === 'start'
+                    ? `Collect $${board.startSalary} every time you pass.`
+                    : SPECIAL_POP_DESC[selectedTile.type] ?? selectedTile.name}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

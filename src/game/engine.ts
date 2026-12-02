@@ -17,6 +17,7 @@ import type {
   GameRules,
   GameState,
   Player,
+  PlayerStats,
   PropertyGroup,
   PropertyState,
   TradeOffer,
@@ -27,6 +28,18 @@ let idCounter = 1;
 function nextId(prefix: string): string {
   idCounter += 1;
   return `${prefix}_${idCounter}`;
+}
+
+export function createEmptyPlayerStats(): PlayerStats {
+  return {
+    totalRentCollected: 0,
+    totalRentPaid: 0,
+    timesInPrison: 0,
+    turnsTaken: 0,
+    doublesRolled: 0,
+    housesBuilt: 0,
+    tradesCompleted: 0,
+  };
 }
 
 export function cloneState(state: GameState): GameState {
@@ -159,6 +172,7 @@ export function createInitialGameState(
     prisonTurns: 0,
     getOutOfPrisonCards: 0,
     bankrupt: false,
+    stats: createEmptyPlayerStats(),
   };
 
   const state: GameState = {
@@ -237,6 +251,7 @@ export function syncLobbyBots(state: GameState): GameState {
         prisonTurns: 0,
         getOutOfPrisonCards: 0,
         bankrupt: false,
+        stats: createEmptyPlayerStats(),
       };
       state.players.push(bot);
       addLog(state, 'system', 'joined the game', bot);
@@ -307,6 +322,7 @@ export function joinHumanPlayer(
     prisonTurns: 0,
     getOutOfPrisonCards: 0,
     bankrupt: false,
+    stats: createEmptyPlayerStats(),
   };
 
   // Insert right after existing humans so humans appear together at top of roster
@@ -408,6 +424,7 @@ export function addBotPlayer(state: GameState): GameState {
     prisonTurns: 0,
     getOutOfPrisonCards: 0,
     bankrupt: false,
+    stats: createEmptyPlayerStats(),
   };
   next.players.push(bot);
   next.turnOrder = next.players.map((p) => p.id);
@@ -585,6 +602,7 @@ export function startGame(state: GameState, rng: () => number = Math.random): Ga
     p.prisonTurns = 0;
     p.getOutOfPrisonCards = 0;
     p.bankrupt = false;
+    p.stats = createEmptyPlayerStats();
   }
 
   const order = next.players.map((p) => p.id);
@@ -718,6 +736,7 @@ function sendPlayerToPrison(state: GameState, player: Player): void {
   player.position = prisonId;
   player.inPrison = true;
   player.prisonTurns = 0;
+  (player.stats ??= createEmptyPlayerStats()).timesInPrison += 1;
   state.lastRollWasDoubles = false;
   state.doublesCount = 0;
   state.turnPhase = 'turn_end_ready';
@@ -746,6 +765,8 @@ function chargePlayer(
       const creditor = getPlayerById(state, creditorId);
       if (creditor && !creditor.bankrupt) {
         creditor.cash += amount;
+        (creditor.stats ??= createEmptyPlayerStats()).totalRentCollected += amount;
+        (player.stats ??= createEmptyPlayerStats()).totalRentPaid += amount;
       }
     } else if (state.rules.vacationCash) {
       state.vacationPot += amount;
@@ -778,6 +799,8 @@ export function resolvePendingDebt(state: GameState, playerId: string): GameStat
     const creditor = getPlayerById(next, creditorId);
     if (creditor && !creditor.bankrupt) {
       creditor.cash += amount;
+      (creditor.stats ??= createEmptyPlayerStats()).totalRentCollected += amount;
+      (player.stats ??= createEmptyPlayerStats()).totalRentPaid += amount;
     }
     addLog(next, 'rent', `paid $${amount} debt to ${creditor?.name ?? 'creditor'}`, player);
   } else {
@@ -988,6 +1011,7 @@ export function spinLuckyWheel(
       if (anyProp !== undefined) {
         const t = getBoardTile(next.rules.boardMap, anyProp)!;
         next.properties[anyProp].houses += 1;
+        (player.stats ??= createEmptyPlayerStats()).housesBuilt += 1;
         addLog(next, 'wheel', `won a Free House on ${t.name}!`, player);
       } else {
         player.cash += 100;
@@ -1156,6 +1180,11 @@ export function rollDiceAndMove(
   next.lastDrawnCard = null;
   next.lastWheelOutcome = null;
   next.lastMoveSegments = [];
+  const playerStats = (player.stats ??= createEmptyPlayerStats());
+  playerStats.turnsTaken += 1;
+  if (isDoubles) {
+    playerStats.doublesRolled += 1;
+  }
 
   if (player.inPrison) {
     if (isDoubles) {
@@ -1452,6 +1481,7 @@ export function buildHouse(state: GameState, playerId: string, tileId: number): 
 
   player.cash -= tile.houseCost!;
   prop.houses += 1;
+  (player.stats ??= createEmptyPlayerStats()).housesBuilt += 1;
   const label = prop.houses === 5 ? 'a hotel' : `house #${prop.houses}`;
   addLog(next, 'build', `built ${label} on ${tile.name}`, player);
   return next;
@@ -1641,6 +1671,8 @@ export function acceptTradeOffer(
   }
 
   nextTrade.status = 'accepted';
+  (nextFrom.stats ??= createEmptyPlayerStats()).tradesCompleted += 1;
+  (nextTo.stats ??= createEmptyPlayerStats()).tradesCompleted += 1;
   addLog(next, 'trade', `accepted a trade created by ${nextFrom.name}`, nextTo);
   return next;
 }
@@ -1695,6 +1727,11 @@ export function declareBankruptcy(state: GameState, playerId: string): GameState
   const totalTransferredCash = target.cash + houseRefund;
   if (creditor && !creditor.bankrupt) {
     creditor.cash += totalTransferredCash;
+    if (totalTransferredCash > 0) {
+      const settled = Math.min(next.debtAmount || totalTransferredCash, totalTransferredCash);
+      (creditor.stats ??= createEmptyPlayerStats()).totalRentCollected += settled;
+      (target.stats ??= createEmptyPlayerStats()).totalRentPaid += settled;
+    }
   }
   target.cash = 0;
   target.bankrupt = true;

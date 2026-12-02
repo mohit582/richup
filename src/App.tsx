@@ -644,11 +644,10 @@ export default function App() {
     : undefined;
 
   return (
-    <div className="min-h-screen lg:h-screen w-full bg-[#13101d] text-[#f4f2fa] flex flex-col lg:flex-row items-stretch gap-3 p-2.5 sm:p-3.5 overflow-x-hidden lg:overflow-hidden">
+    <div className="pt-app">
       <LeftSidebar
         state={state}
         muted={muted}
-        selectedTileId={selectedTileId}
         onToggleMute={() => {
           const next = !muted;
           soundFX.muted = next;
@@ -658,10 +657,9 @@ export default function App() {
         onLeaveRoom={handleLeaveRoom}
         onOpenRoomSettings={() => setShowRoomSettings(true)}
         onSendChat={(text) => sendAction('game:chat', { text })}
-        onInspectTile={(tileId) => setInspectedTileId(tileId)}
       />
 
-      <main className="flex-1 min-w-0 min-h-0 flex items-center justify-center">
+      <main className="pt-main">
         <MonopolyBoard
           state={state}
           humanPlayerId={humanPlayerId}
@@ -671,9 +669,23 @@ export default function App() {
           movingPlayerId={movingPlayerId}
           moveStepTick={moveStepTick}
           selectedTileId={selectedTileId}
-          onSelectTile={(tileId) => {
-            setSelectedTileId(tileId);
-            setInspectedTileId(tileId);
+          onSelectTile={(tileId) => setSelectedTileId(tileId)}
+          onInspectDeedModal={(tileId) => setInspectedTileId(tileId)}
+          onBuildHouse={(tileId) => {
+            soundFX.playBuy();
+            sendAction('game:buildHouse', { tileId });
+          }}
+          onSellHouse={(tileId) => {
+            soundFX.playCash();
+            sendAction('game:sellHouse', { tileId });
+          }}
+          onMortgage={(tileId) => {
+            soundFX.playCash();
+            sendAction('game:mortgage', { tileId });
+          }}
+          onUnmortgage={(tileId) => {
+            soundFX.playPay();
+            sendAction('game:unmortgage', { tileId });
           }}
           onStartGame={() => sendAction('game:start')}
           onRollDice={() => {
